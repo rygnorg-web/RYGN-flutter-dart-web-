@@ -39,10 +39,50 @@ service cloud.firestore {
       return isVerified() && request.auth.token.email == 'rygnorg@gmail.com';
     }
 
-    function isAdmin() {
+    function isValidTeamRole(role) {
+      return role in ['admin', 'editor', 'contributor', 'viewer'];
+    }
+
+    function hasAdminDoc() {
+      return exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
+    function getAdminDocRole() {
+      return get(/databases/$(database)/documents/admins/$(request.auth.uid)).data;
+    }
+
+    function isTeamMember() {
       return isBootstrappedAdmin() || (
-        isVerified() && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+        isVerified() && hasAdminDoc()
       );
+    }
+
+    function isFullAdmin() {
+      return isBootstrappedAdmin() || (
+        isVerified()
+        && hasAdminDoc()
+        && (!('role' in getAdminDocRole()) || getAdminDocRole().role == 'admin')
+      );
+    }
+
+    function isEditorOrAdmin() {
+      return isBootstrappedAdmin() || (
+        isVerified()
+        && hasAdminDoc()
+        && (!('role' in getAdminDocRole()) || getAdminDocRole().role in ['admin', 'editor'])
+      );
+    }
+
+    function isContributorOrAbove() {
+      return isBootstrappedAdmin() || (
+        isVerified()
+        && hasAdminDoc()
+        && (!('role' in getAdminDocRole()) || getAdminDocRole().role in ['admin', 'editor', 'contributor'])
+      );
+    }
+
+    function isAdmin() {
+      return isTeamMember();
     }
 
     // =========================================================================
@@ -164,13 +204,60 @@ service cloud.firestore {
 
     function isValidAdminRecord(data) {
       return data.keys().hasAll(['email', 'grantedBy', 'createdAt'])
-        && data.keys().hasOnly(['email', 'grantedBy', 'createdAt'])
+        && data.keys().hasOnly(['email', 'role', 'inviteId', 'grantedBy', 'createdAt'])
         && data.email is string
         && data.email.size() >= 5
         && data.email.size() <= 254
         && data.email.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$')
+        && (!('role' in data) || isValidTeamRole(data.role))
+        && (!('inviteId' in data) || isValidId(data.inviteId))
         && isValidId(data.grantedBy)
         && data.createdAt is timestamp;
+    }
+
+    function isValidMemberInvite(data, expectedInviteId) {
+      return data.keys().hasAll(['inviteId', 'email', 'inviteeName', 'role', 'note', 'status', 'invitedBy', 'invitedByEmail', 'acceptedBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['inviteId', 'email', 'inviteeName', 'role', 'note', 'status', 'invitedBy', 'invitedByEmail', 'acceptedBy', 'acceptedAt', 'createdAt', 'updatedAt'])
+        && isValidId(data.inviteId)
+        && data.inviteId.size() >= 2
+        && data.inviteId == expectedInviteId
+        && data.email is string
+        && data.email.size() >= 5
+        && data.email.size() <= 254
+        && data.email.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$')
+        && data.email == data.email.lower()
+        && data.inviteeName is string
+        && data.inviteeName.size() <= 100
+        && isValidTeamRole(data.role)
+        && data.note is string
+        && data.note.size() <= 240
+        && data.status in ['pending', 'accepted', 'revoked']
+        && isValidId(data.invitedBy)
+        && data.invitedByEmail is string
+        && data.invitedByEmail.size() >= 5
+        && data.invitedByEmail.size() <= 254
+        && data.acceptedBy is string
+        && data.acceptedBy.size() <= 128
+        && (data.acceptedBy == '' || isValidId(data.acceptedBy))
+        && (!('acceptedAt' in data) || data.acceptedAt is timestamp)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidInviteAcceptance(data, adminUid) {
+      return isOwner(adminUid)
+        && ('inviteId' in data)
+        && isValidId(data.inviteId)
+        && ('role' in data)
+        && isValidTeamRole(data.role)
+        && data.email.lower() == request.auth.token.email.lower()
+        && exists(/databases/$(database)/documents/member_invites/$(data.inviteId))
+        && get(/databases/$(database)/documents/member_invites/$(data.inviteId)).data.status == 'pending'
+        && get(/databases/$(database)/documents/member_invites/$(data.inviteId)).data.email == request.auth.token.email.lower()
+        && get(/databases/$(database)/documents/member_invites/$(data.inviteId)).data.role == data.role
+        && get(/databases/$(database)/documents/member_invites/$(data.inviteId)).data.invitedBy == data.grantedBy
+        && getAfter(/databases/$(database)/documents/member_invites/$(data.inviteId)).data.status == 'accepted'
+        && getAfter(/databases/$(database)/documents/member_invites/$(data.inviteId)).data.acceptedBy == request.auth.uid;
     }
 
     function isValidUserPreferences(data, expectedOwnerId) {
@@ -190,8 +277,127 @@ service cloud.firestore {
         && data.updatedAt == request.time;
     }
 
+    function isValidCustomPage(data, expectedDocId) {
+      return data.keys().hasAll(['pageDocId', 'kind', 'parentKey', 'title', 'subtitle', 'bodyText', 'mediaUrl', 'sortOrder', 'isPublic', 'updatedBy', 'updatedByEmail', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['pageDocId', 'kind', 'parentKey', 'title', 'subtitle', 'bodyText', 'mediaUrl', 'sortOrder', 'isPublic', 'updatedBy', 'updatedByEmail', 'createdAt', 'updatedAt'])
+        && isValidId(data.pageDocId)
+        && data.pageDocId == expectedDocId
+        && data.kind in ['page', 'subpage']
+        && isValidId(data.parentKey)
+        && ((data.kind == 'page' && data.parentKey == 'root') || (data.kind == 'subpage' && data.parentKey != 'root'))
+        && data.title is string
+        && data.title.size() >= 1
+        && data.title.size() <= 200
+        && data.subtitle is string
+        && data.subtitle.size() <= 500
+        && data.bodyText is string
+        && data.bodyText.size() <= 100000
+        && data.mediaUrl is string
+        && (data.mediaUrl == '' || isValidHeroImageUrl(data.mediaUrl))
+        && data.sortOrder is number
+        && data.sortOrder >= 0
+        && data.sortOrder <= 100000
+        && data.isPublic is bool
+        && data.isPublic == true
+        && isValidId(data.updatedBy)
+        && data.updatedBy == request.auth.uid
+        && data.updatedByEmail is string
+        && data.updatedByEmail.size() >= 5
+        && data.updatedByEmail.size() <= 254
+        && data.updatedByEmail == request.auth.token.email
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidAnalyticsEvent(data, expectedEventId) {
+      return data.keys().hasAll(['eventId', 'sessionId', 'visitorId', 'isNewSession', 'pageKey', 'pageTitle', 'monthKey', 'dayKey', 'country', 'countryCode', 'region', 'timezone', 'deviceType', 'referrer', 'createdAt'])
+        && data.keys().hasOnly(['eventId', 'sessionId', 'visitorId', 'isNewSession', 'pageKey', 'pageTitle', 'monthKey', 'dayKey', 'country', 'countryCode', 'region', 'timezone', 'deviceType', 'referrer', 'createdAt'])
+        && isValidId(data.eventId)
+        && data.eventId.size() >= 2
+        && data.eventId == expectedEventId
+        && isValidId(data.sessionId)
+        && data.sessionId.size() >= 4
+        && data.sessionId.size() <= 64
+        && isValidId(data.visitorId)
+        && data.visitorId.size() >= 4
+        && data.visitorId.size() <= 64
+        && data.isNewSession is bool
+        && data.pageKey is string
+        && data.pageKey.size() >= 1
+        && data.pageKey.size() <= 128
+        && data.pageKey.matches('^[a-zA-Z0-9_:\\-]+$')
+        && data.pageTitle is string
+        && data.pageTitle.size() >= 1
+        && data.pageTitle.size() <= 160
+        && data.monthKey is string
+        && data.monthKey.size() == 7
+        && data.monthKey.matches('^20[2-9][0-9]-(0[1-9]|1[0-2])$')
+        && data.dayKey is string
+        && data.dayKey.size() == 10
+        && data.dayKey.matches('^20[2-9][0-9]-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$')
+        && data.country is string
+        && data.country.size() >= 2
+        && data.country.size() <= 80
+        && data.countryCode is string
+        && data.countryCode.size() == 2
+        && data.countryCode.matches('^[A-Z]{2}$')
+        && data.region is string
+        && data.region.size() <= 80
+        && data.timezone is string
+        && data.timezone.size() >= 1
+        && data.timezone.size() <= 64
+        && data.deviceType in ['mobile', 'tablet', 'desktop']
+        && data.referrer is string
+        && data.referrer.size() >= 1
+        && data.referrer.size() <= 120
+        && data.createdAt is timestamp
+        && data.createdAt == request.time;
+    }
+
+    function isValidMediaAsset(data, expectedAssetId) {
+      return data.keys().hasAll(['assetDocId', 'publicId', 'secureUrl', 'resourceType', 'assetFolder', 'format', 'width', 'height', 'bytes', 'originalFilename', 'targetType', 'targetId', 'uploadedBy', 'uploadedByEmail', 'createdAt'])
+        && data.keys().hasOnly(['assetDocId', 'publicId', 'secureUrl', 'resourceType', 'assetFolder', 'format', 'width', 'height', 'bytes', 'originalFilename', 'targetType', 'targetId', 'uploadedBy', 'uploadedByEmail', 'createdAt'])
+        && isValidId(data.assetDocId)
+        && data.assetDocId.size() >= 2
+        && data.assetDocId == expectedAssetId
+        && data.publicId is string
+        && data.publicId.size() >= 1
+        && data.publicId.size() <= 300
+        && data.secureUrl is string
+        && data.secureUrl.size() >= 10
+        && data.secureUrl.size() <= 2048
+        && data.secureUrl.matches('^https://[^\\s]+$')
+        && data.resourceType in ['image', 'video', 'raw']
+        && data.assetFolder is string
+        && data.assetFolder.size() <= 128
+        && data.format is string
+        && data.format.size() <= 32
+        && data.width is number
+        && data.width >= 0
+        && data.width <= 100000
+        && data.height is number
+        && data.height >= 0
+        && data.height <= 100000
+        && data.bytes is number
+        && data.bytes >= 0
+        && data.bytes <= 10000000000
+        && data.originalFilename is string
+        && data.originalFilename.size() <= 300
+        && data.targetType in ['cms_item', 'custom_page', 'news_article', 'board_member']
+        && isValidId(data.targetId)
+        && isValidId(data.uploadedBy)
+        && data.uploadedBy == request.auth.uid
+        && data.uploadedByEmail is string
+        && data.uploadedByEmail.size() >= 5
+        && data.uploadedByEmail.size() <= 254
+        && data.uploadedByEmail == request.auth.token.email
+        && data.createdAt is timestamp
+        && data.createdAt == request.time;
+    }
+
     // =========================================================================
-    // Collection: /cms_published/{itemId} (Public reads; verified admin writes)
+    // Collection: /cms_published/{itemId} (Public reads; editor/admin writes)
     // =========================================================================
     match /cms_published/{itemId} {
       allow get: if isValidId(itemId) && resource.data.isPublic == true;
@@ -200,7 +406,7 @@ service cloud.firestore {
       allow create: if isVerified()
         && isValidId(itemId)
         && isValidCmsPublishedItem(incoming(), itemId)
-        && isAdmin();
+        && isEditorOrAdmin();
 
       allow update: if isVerified()
         && isValidId(itemId)
@@ -210,24 +416,24 @@ service cloud.firestore {
         && incoming().sectionId == existing().sectionId
         && incoming().contentType == existing().contentType
         && incoming().diff(existing()).affectedKeys().hasOnly(['value', 'isPublic', 'updatedBy', 'updatedByEmail', 'updatedAt'])
-        && isAdmin();
+        && isEditorOrAdmin();
 
       allow delete: if isVerified()
         && isValidId(itemId)
-        && isAdmin();
+        && isEditorOrAdmin();
     }
 
     // =========================================================================
-    // Collection: /cms_drafts/{itemId} (Admin-only drafts, zero public access)
+    // Collection: /cms_drafts/{itemId} (Team drafts, zero public access)
     // =========================================================================
     match /cms_drafts/{itemId} {
-      allow get: if isValidId(itemId) && isAdmin();
+      allow get: if isValidId(itemId) && isTeamMember();
       allow list: if false;
 
       allow create: if isVerified()
         && isValidId(itemId)
         && isValidCmsDraftItem(incoming(), itemId)
-        && isAdmin();
+        && isContributorOrAbove();
 
       allow update: if isVerified()
         && isValidId(itemId)
@@ -237,22 +443,22 @@ service cloud.firestore {
         && incoming().sectionId == existing().sectionId
         && incoming().contentType == existing().contentType
         && incoming().diff(existing()).affectedKeys().hasOnly(['draftValue', 'updatedBy', 'updatedByEmail', 'updatedAt'])
-        && isAdmin();
+        && isContributorOrAbove();
 
-      allow delete: if isValidId(itemId) && isAdmin();
+      allow delete: if isValidId(itemId) && isEditorOrAdmin();
     }
 
     // =========================================================================
-    // Collection: /cms_history/{historyId} (Admin-only immutable audit log)
+    // Collection: /cms_history/{historyId} (Team immutable audit log)
     // =========================================================================
     match /cms_history/{historyId} {
-      allow get: if isValidId(historyId) && isAdmin();
+      allow get: if isValidId(historyId) && isTeamMember();
       allow list: if isVerified() && (isBootstrappedAdmin() || resource.data.updatedBy == request.auth.uid);
 
       allow create: if isVerified()
         && isValidId(historyId)
         && isValidCmsHistoryEntry(incoming())
-        && isAdmin();
+        && isContributorOrAbove();
 
       allow update, delete: if false;
     }
@@ -268,14 +474,14 @@ service cloud.firestore {
         && isValidId(configId)
         && (configId == 'hero' || configId == 'donate' || configId == 'mission' || configId == 'leadership')
         && isValidSiteHeroConfig(incoming())
-        && isAdmin();
+        && isEditorOrAdmin();
 
       allow update: if isVerified()
         && isValidId(configId)
         && (configId == 'hero' || configId == 'donate' || configId == 'mission' || configId == 'leadership')
         && isValidSiteHeroConfig(incoming())
         && incoming().diff(existing()).affectedKeys().hasOnly(['imageUrl', 'updatedBy', 'updatedAt'])
-        && isAdmin();
+        && isEditorOrAdmin();
 
       allow delete: if false;
     }
@@ -291,43 +497,46 @@ service cloud.firestore {
         && isValidId(pageId)
         && (pageId == 'home' || pageId == 'donate' || pageId == 'mission' || pageId == 'leadership')
         && isValidPageTextConfig(incoming())
-        && isAdmin();
+        && isEditorOrAdmin();
 
       allow update: if isVerified()
         && isValidId(pageId)
         && (pageId == 'home' || pageId == 'donate' || pageId == 'mission' || pageId == 'leadership')
         && isValidPageTextConfig(incoming())
         && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'aboutTitle', 'aboutContent', 'mainParagraph', 'reportsHeading', 'storyText', 'updatedBy', 'updatedAt'])
-        && isAdmin();
+        && isEditorOrAdmin();
 
       allow delete: if false;
     }
 
     // =========================================================================
-    // Collection: /admins/{adminUid} (PII isolated to self & admins)
+    // Collection: /admins/{adminUid} (Team members & roles; PII isolated)
     // =========================================================================
     match /admins/{adminUid} {
-      allow get: if isValidId(adminUid) && (isOwner(adminUid) || isAdmin());
-      allow list: if isBootstrappedAdmin();
+      allow get: if isValidId(adminUid) && (isOwner(adminUid) || isFullAdmin());
+      allow list: if isVerified() && (isBootstrappedAdmin() || resource.data.grantedBy == request.auth.uid);
 
       allow create: if isVerified()
         && isValidId(adminUid)
         && isValidAdminRecord(incoming())
-        && incoming().grantedBy == request.auth.uid
         && incoming().createdAt == request.time
-        && isAdmin();
+        && (
+          (isFullAdmin() && incoming().grantedBy == request.auth.uid)
+          || isValidInviteAcceptance(incoming(), adminUid)
+        );
 
       allow update: if isVerified()
         && isValidId(adminUid)
         && isValidAdminRecord(incoming())
         && incoming().grantedBy == existing().grantedBy
         && incoming().createdAt == existing().createdAt
-        && incoming().diff(existing()).affectedKeys().hasOnly(['email'])
-        && isAdmin();
+        && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'role'])
+        && adminUid != request.auth.uid
+        && isFullAdmin();
 
       allow delete: if isVerified()
         && isValidId(adminUid)
-        && isAdmin()
+        && isFullAdmin()
         && adminUid != request.auth.uid;
     }
 
@@ -353,6 +562,126 @@ service cloud.firestore {
         && incoming().diff(existing()).affectedKeys().hasOnly(['country', 'fontScale', 'updatedAt']);
 
       allow delete: if isValidId(userId) && isValidId(prefId) && isOwner(userId);
+    }
+
+    // =========================================================================
+    // Collection: /custom_pages/{pageDocId} (Public reads; editor/admin CRUD)
+    // =========================================================================
+    match /custom_pages/{pageDocId} {
+      allow get: if isValidId(pageDocId) && resource.data.isPublic == true;
+      allow list: if resource.data.isPublic == true;
+
+      allow create: if isVerified()
+        && isValidId(pageDocId)
+        && isValidCustomPage(incoming(), pageDocId)
+        && incoming().createdAt == request.time
+        && isEditorOrAdmin();
+
+      allow update: if isVerified()
+        && isValidId(pageDocId)
+        && isValidCustomPage(incoming(), pageDocId)
+        && incoming().pageDocId == existing().pageDocId
+        && incoming().kind == existing().kind
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['parentKey', 'title', 'subtitle', 'bodyText', 'mediaUrl', 'sortOrder', 'isPublic', 'updatedBy', 'updatedByEmail', 'updatedAt'])
+        && isEditorOrAdmin();
+
+      allow delete: if isVerified()
+        && isValidId(pageDocId)
+        && isEditorOrAdmin();
+    }
+
+    // =========================================================================
+    // Collection: /analytics_events/{eventId} (Immutable real telemetry)
+    // =========================================================================
+    match /analytics_events/{eventId} {
+      allow get: if isValidId(eventId) && isTeamMember();
+      allow list: if isVerified() && isBootstrappedAdmin();
+
+      allow create: if isValidId(eventId)
+        && isValidAnalyticsEvent(incoming(), eventId);
+
+      allow update, delete: if false;
+    }
+
+    // =========================================================================
+    // Collection: /media_assets/{assetDocId} (Cloudinary uploaded media metadata)
+    // =========================================================================
+    match /media_assets/{assetDocId} {
+      allow get: if isValidId(assetDocId) && isTeamMember();
+      allow list: if isVerified() && (isBootstrappedAdmin() || resource.data.uploadedBy == request.auth.uid);
+
+      allow create: if isVerified()
+        && isValidId(assetDocId)
+        && isValidMediaAsset(incoming(), assetDocId)
+        && isEditorOrAdmin();
+
+      allow update, delete: if false;
+    }
+
+    // =========================================================================
+    // Collection: /member_invites/{inviteId} (Role-scoped team invitations)
+    // =========================================================================
+    match /member_invites/{inviteId} {
+      allow get: if isVerified()
+        && isValidId(inviteId)
+        && (
+          isFullAdmin()
+          || resource.data.invitedBy == request.auth.uid
+          || resource.data.email == request.auth.token.email.lower()
+        );
+
+      allow list: if isVerified() && (
+        isBootstrappedAdmin()
+        || resource.data.invitedBy == request.auth.uid
+        || resource.data.email == request.auth.token.email.lower()
+      );
+
+      allow create: if isVerified()
+        && isValidId(inviteId)
+        && isValidMemberInvite(incoming(), inviteId)
+        && incoming().status == 'pending'
+        && incoming().invitedBy == request.auth.uid
+        && incoming().invitedByEmail == request.auth.token.email
+        && incoming().acceptedBy == ''
+        && !('acceptedAt' in incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isFullAdmin();
+
+      allow update: if isVerified()
+        && isValidId(inviteId)
+        && isValidMemberInvite(incoming(), inviteId)
+        && incoming().inviteId == existing().inviteId
+        && incoming().email == existing().email
+        && incoming().invitedBy == existing().invitedBy
+        && incoming().invitedByEmail == existing().invitedByEmail
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            isFullAdmin()
+            && existing().status == 'pending'
+            && incoming().status in ['pending', 'revoked']
+            && incoming().acceptedBy == existing().acceptedBy
+            && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'inviteeName', 'note', 'status', 'updatedAt'])
+          )
+          || (
+            existing().email == request.auth.token.email.lower()
+            && existing().status == 'pending'
+            && incoming().status == 'accepted'
+            && incoming().role == existing().role
+            && incoming().acceptedBy == request.auth.uid
+            && ('acceptedAt' in incoming())
+            && incoming().acceptedAt == request.time
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'acceptedBy', 'acceptedAt', 'updatedAt'])
+            && existsAfter(/databases/$(database)/documents/admins/$(request.auth.uid))
+          )
+        );
+
+      allow delete: if isVerified()
+        && isValidId(inviteId)
+        && isFullAdmin();
     }
   }
 }

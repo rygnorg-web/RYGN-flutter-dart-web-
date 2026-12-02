@@ -15,6 +15,100 @@ app.use(express.json({ limit: "10mb" }));
 app.get("/api/health", (_req, res) => {
   res.status(200).json({ status: "ok" });
 });
+var geoCache = /* @__PURE__ */ new Map();
+var regionDisplayNames = typeof Intl !== "undefined" && typeof Intl.DisplayNames === "function" ? new Intl.DisplayNames(["en"], { type: "region" }) : null;
+function countryNameFromCode(code) {
+  const upper = code.trim().toUpperCase();
+  if (!/^[A-Z]{2}$/.test(upper) || upper === "XX" || upper === "ZZ") return "Unknown";
+  try {
+    return regionDisplayNames?.of(upper) || upper;
+  } catch {
+    return upper;
+  }
+}
+function isPrivateOrLoopbackIp(ip) {
+  const clean = ip.replace(/^::ffff:/, "").trim();
+  if (!clean) return true;
+  if (clean === "127.0.0.1" || clean === "::1" || clean === "localhost") return true;
+  if (clean.startsWith("10.") || clean.startsWith("192.168.") || clean.startsWith("169.254.")) return true;
+  if (/^172\.(1[6-9]|2\d|3[01])\./.test(clean)) return true;
+  if (clean.startsWith("fc") || clean.startsWith("fd") || clean.startsWith("fe80:")) return true;
+  return false;
+}
+app.get("/api/analytics/geo", async (req, res) => {
+  try {
+    const headerCodeRaw = req.headers["x-appengine-country"] || req.headers["cf-ipcountry"] || req.headers["x-vercel-ip-country"] || req.headers["x-country-code"] || "";
+    const headerCode = headerCodeRaw.trim().toUpperCase();
+    const headerRegionRaw = req.headers["x-appengine-city"] || req.headers["x-vercel-ip-city"] || req.headers["x-appengine-region"] || "";
+    const headerRegion = headerRegionRaw ? decodeURIComponent(headerRegionRaw).trim().slice(0, 80) : "";
+    if (/^[A-Z]{2}$/.test(headerCode) && headerCode !== "XX" && headerCode !== "ZZ") {
+      return res.json({
+        country: countryNameFromCode(headerCode),
+        countryCode: headerCode,
+        region: headerRegion,
+        source: "header"
+      });
+    }
+    const xff = req.headers["x-forwarded-for"] || "";
+    const candidateIp = (xff.split(",")[0] || req.socket.remoteAddress || "").replace(/^::ffff:/, "").trim();
+    if (!candidateIp || isPrivateOrLoopbackIp(candidateIp)) {
+      return res.json({
+        country: "Unknown",
+        countryCode: "XX",
+        region: "",
+        source: "local"
+      });
+    }
+    const cached = geoCache.get(candidateIp);
+    if (cached && cached.expiresAt > Date.now()) {
+      return res.json({
+        country: cached.country,
+        countryCode: cached.countryCode,
+        region: cached.region,
+        source: "ip"
+      });
+    }
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 1800);
+    try {
+      const geoRes = await fetch(`https://ipapi.co/${encodeURIComponent(candidateIp)}/json/`, {
+        signal: controller.signal,
+        headers: { Accept: "application/json", "User-Agent": "rygn-analytics-geo/1.0" }
+      });
+      if (geoRes.ok) {
+        const geoJson = await geoRes.json();
+        if (!geoJson.error && typeof geoJson.country_code === "string" && /^[A-Z]{2}$/i.test(geoJson.country_code)) {
+          const countryCode = geoJson.country_code.toUpperCase();
+          const country = (geoJson.country_name || countryNameFromCode(countryCode)).trim().slice(0, 80);
+          const region = (geoJson.city || geoJson.region || "").trim().slice(0, 80);
+          if (geoCache.size > 500) geoCache.clear();
+          geoCache.set(candidateIp, {
+            country,
+            countryCode,
+            region,
+            expiresAt: Date.now() + 60 * 60 * 1e3
+          });
+          return res.json({ country, countryCode, region, source: "ip" });
+        }
+      }
+    } finally {
+      clearTimeout(timeoutId);
+    }
+    return res.json({
+      country: "Unknown",
+      countryCode: "XX",
+      region: "",
+      source: "unknown"
+    });
+  } catch {
+    return res.json({
+      country: "Unknown",
+      countryCode: "XX",
+      region: "",
+      source: "unknown"
+    });
+  }
+});
 app.post("/api/flutter/assist", async (req, res) => {
   try {
     const { prompt, mode, currentCode, stateManagement } = req.body;

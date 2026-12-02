@@ -6,11 +6,13 @@ import { FirebaseProvider } from './contexts/FirebaseContext';
 import { CmsProvider } from './contexts/CmsContext';
 import { ToastProvider } from './contexts/ToastContext';
 import { InlineEditModalHost } from './components/InlineEditable';
+import { PrivacyPreferenceOverlay } from './components/PrivacyPreferenceOverlay';
 
 const AppShell: React.FC = () => {
   return (
     <>
       <WelcomeIntroOverlay />
+      <PrivacyPreferenceOverlay />
       <RygnWebApp />
       <InlineEditModalHost />
     </>

@@ -1,17 +1,24 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   Camera,
   CheckCircle2,
+  Film,
+  Image as ImageIcon,
   Loader2,
+  Mail,
   Pencil,
+  Phone,
   RotateCcw,
   Save,
   Send,
   Trash2,
   Upload,
+  User,
+  UserPlus,
   X,
 } from 'lucide-react';
+import rygnLogo from '../assets/rygn-logo.jpg';
 import {
   CMS_PAGES,
   CMS_REGISTRY_MAP,
@@ -21,7 +28,9 @@ import {
 import { useCms } from '../contexts/CmsContext';
 import { useFirebase } from '../contexts/FirebaseContext';
 import { useToast } from '../contexts/ToastContext';
-import { uploadImageToCloudinary } from '../services/cloudinary';
+import { isVideoMediaUrl, uploadMediaToCloudinary } from '../services/cloudinary';
+import { BoardMemberModal } from './BoardMemberModal';
+import { BrandedImage, BrandedVideo, RygnLoadingRing } from './RygnMediaLoader';
 
 interface EditableTextProps {
   itemId: string;
@@ -104,6 +113,7 @@ interface EditableMediaProps {
   wrapperClassName?: string;
   directTapEdits?: boolean;
   compactBadge?: boolean;
+  allowVideo?: boolean;
   fallbackNode?: React.ReactNode;
 }
 
@@ -114,33 +124,103 @@ export const EditableMedia: React.FC<EditableMediaProps> = ({
   wrapperClassName = '',
   directTapEdits = true,
   compactBadge = false,
+  allowVideo,
   fallbackNode,
 }) => {
   const { user, authReady, isAdmin } = useFirebase();
-  const { editMode, getEffectiveValue, getDraftValue, openInlineMediaFile, openInlineEdit } = useCms();
+  const {
+    editMode,
+    cmsLoading,
+    getEffectiveValue,
+    getDraftValue,
+    openInlineMediaFile,
+    openInlineEdit,
+  } = useCms();
 
   const canEdit = Boolean(authReady && isAdmin && user?.emailVerified && editMode);
   const src = getEffectiveValue(itemId, canEdit);
   const hasDraft = canEdit && getDraftValue(itemId) !== undefined;
   const reg = CMS_REGISTRY_MAP[itemId];
+  const supportsVideo = Boolean(allowVideo ?? reg?.allowVideo);
+  const isVideo = isVideoMediaUrl(src);
   const [imgFailed, setImgFailed] = useState(false);
 
   useEffect(() => {
     setImgFailed(false);
   }, [src]);
 
-  const renderedMedia =
-    imgFailed && fallbackNode ? (
-      <>{fallbackNode}</>
-    ) : (
-      <img
-        src={src}
-        alt={alt}
-        referrerPolicy="no-referrer"
-        onError={() => setImgFailed(true)}
-        className={imgClassName}
-      />
-    );
+  const isLogoItem = reg?.contentType === 'logo';
+  const hasMedia = Boolean(src && src.trim());
+  const showInitialCmsLoader = !hasMedia && !isLogoItem && cmsLoading;
+  const isBoardPortrait = itemId.startsWith('board_member_') && itemId.endsWith('_photo');
+
+  const defaultNeutralFallback = isBoardPortrait ? (
+    <div className="w-full min-h-[210px] bg-gradient-to-br from-slate-100 via-[#FAFAF8] to-emerald-50/50 flex flex-col items-center justify-center px-4 py-8 text-center">
+      <div className="w-16 h-16 rounded-full bg-white border-2 border-[#0D5B36]/25 shadow-xs flex items-center justify-center mb-2">
+        <User className="w-7 h-7 text-[#0D5B36]" />
+      </div>
+      <p className="text-xs font-bold text-slate-700">{alt || 'Board Member'}</p>
+    </div>
+  ) : compactBadge ? (
+    <div className="w-full aspect-[4/3] min-h-[84px] bg-gradient-to-br from-slate-100 via-[#FAFAF8] to-emerald-50/40 flex flex-col items-center justify-center p-3 text-center">
+      <ImageIcon className="w-6 h-6 text-[#0D5B36]/75" />
+    </div>
+  ) : (
+    <div className="w-full min-h-[200px] sm:min-h-[240px] bg-gradient-to-br from-[#0F0F0F] via-[#0D5B36]/90 to-[#093B23] flex flex-col items-center justify-center gap-3 px-6 py-10 text-center text-white">
+      <div className="w-12 h-12 rounded-xl bg-[#EAEAEA] p-1.5 shadow-md ring-1 ring-white/30 flex items-center justify-center">
+        <img
+          src={rygnLogo}
+          alt=""
+          aria-hidden="true"
+          className="w-full h-full object-contain"
+        />
+      </div>
+      <div className="space-y-1 max-w-md">
+        <p className="text-[10px] font-extrabold uppercase tracking-[0.18em] text-[#FFD600]">
+          Rohingya Young Generation Network
+        </p>
+        {alt && (
+          <p className="text-sm sm:text-base font-black text-white/95 leading-snug">
+            {alt}
+          </p>
+        )}
+      </div>
+    </div>
+  );
+
+  const renderedMedia = showInitialCmsLoader ? (
+    <div
+      className={`relative w-full overflow-hidden bg-slate-100 ${
+        compactBadge ? 'aspect-[4/3] min-h-[96px]' : 'min-h-[200px] sm:min-h-[240px]'
+      }`}
+    >
+      <RygnLoadingRing size={compactBadge ? 'sm' : 'md'} />
+    </div>
+  ) : !hasMedia || imgFailed ? (
+    fallbackNode ? <>{fallbackNode}</> : defaultNeutralFallback
+  ) : isVideo ? (
+    <BrandedVideo
+      src={src}
+      controls
+      playsInline
+      preload="metadata"
+      aria-label={alt}
+      loaderSize={compactBadge ? 'sm' : 'md'}
+      minLoadingHeightClassName={compactBadge ? 'min-h-[96px]' : 'min-h-[180px]'}
+      className={`${imgClassName} bg-black`}
+    />
+  ) : (
+    <BrandedImage
+      src={src}
+      alt={alt}
+      referrerPolicy="no-referrer"
+      onError={() => setImgFailed(true)}
+      disableLoader={isLogoItem}
+      loaderSize={compactBadge ? 'sm' : 'md'}
+      minLoadingHeightClassName={compactBadge ? 'min-h-[96px]' : 'min-h-[160px]'}
+      className={imgClassName}
+    />
+  );
 
   if (!canEdit) {
     return wrapperClassName ? <div className={wrapperClassName}>{renderedMedia}</div> : <>{renderedMedia}</>;
@@ -153,6 +233,8 @@ export const EditableMedia: React.FC<EditableMediaProps> = ({
       openInlineMediaFile(itemId, file);
     }
   };
+
+  const acceptAttr = supportsVideo ? 'image/*,video/*' : 'image/*';
 
   return (
     <div
@@ -168,38 +250,44 @@ export const EditableMedia: React.FC<EditableMediaProps> = ({
           onClick={e => e.stopPropagation()}
           title={`Tap to replace ${reg?.label || itemId} from gallery`}
           aria-label={`Select ${reg?.label || itemId} from device gallery`}
-          className="absolute inset-0 z-10 cursor-pointer flex items-end justify-start p-2 bg-slate-950/0 hover:bg-slate-950/25 transition group"
+          className={`absolute inset-x-0 top-0 ${
+            isVideo ? 'bottom-12' : 'bottom-0'
+          } z-10 cursor-pointer flex items-end justify-start p-2 bg-slate-950/0 hover:bg-slate-950/25 transition group`}
         >
           <input
             type="file"
-            accept="image/*"
+            accept={acceptAttr}
             onChange={handleFileChange}
             className="sr-only"
           />
           {!compactBadge && (
             <span className="opacity-0 group-hover:opacity-100 px-2.5 py-1 rounded-lg bg-[#0D5B36]/95 text-white text-[11px] font-bold shadow flex items-center gap-1.5 transition">
               <Upload className="w-3.5 h-3.5" />
-              <span>Tap to update photo</span>
+              <span>{supportsVideo ? 'Tap to upload photo or video' : 'Tap to update photo'}</span>
             </span>
           )}
         </label>
       )}
 
-      {/* Always-visible circular camera badge in Edit Mode */}
+      {/* Always-visible circular gallery/camera badge in Edit Mode */}
       <label
         onClick={e => e.stopPropagation()}
-        title={`Change ${reg?.label || itemId} from gallery or camera`}
-        aria-label={`Change ${reg?.label || itemId} from gallery or camera`}
+        title={`Change ${reg?.label || itemId} from gallery${supportsVideo ? ' (photo or video)' : ' or camera'}`}
+        aria-label={`Change ${reg?.label || itemId} from gallery${supportsVideo ? ' (photo or video)' : ' or camera'}`}
         className={`absolute ${
           compactBadge ? '-top-2 -right-2 w-6 h-6' : 'top-2 right-2 w-8 h-8'
         } z-20 rounded-full ${
           hasDraft ? 'bg-amber-500 text-slate-950' : 'bg-[#0D5B36] hover:bg-[#094227] text-white'
         } border-2 border-white shadow-lg flex items-center justify-center cursor-pointer transition hover:scale-110`}
       >
-        <Camera className={compactBadge ? 'w-3 h-3' : 'w-4 h-4'} />
+        {supportsVideo ? (
+          <Film className={compactBadge ? 'w-3 h-3' : 'w-4 h-4'} />
+        ) : (
+          <Camera className={compactBadge ? 'w-3 h-3' : 'w-4 h-4'} />
+        )}
         <input
           type="file"
-          accept="image/*"
+          accept={acceptAttr}
           onChange={handleFileChange}
           className="sr-only"
         />
@@ -212,10 +300,10 @@ export const EditableMedia: React.FC<EditableMediaProps> = ({
             e.stopPropagation();
             openInlineEdit(itemId);
           }}
-          title="Open URL or preview options"
+          title="Open URL, gallery, or draft options"
           className="absolute bottom-2 right-2 z-20 px-2 py-1 rounded-md bg-slate-950/80 hover:bg-slate-950 text-white text-[10px] font-bold shadow"
         >
-          URL / Draft
+          {supportsVideo ? 'Gallery / Video / URL' : 'URL / Draft'}
         </button>
       )}
     </div>
@@ -223,7 +311,7 @@ export const EditableMedia: React.FC<EditableMediaProps> = ({
 };
 
 export const InlineEditModalHost: React.FC = () => {
-  const { user, authReady, isAdmin } = useFirebase();
+  const { user, authReady, isAdmin, canPublishContent } = useFirebase();
   const { showToast } = useToast();
   const {
     activeInlineItemId,
@@ -236,18 +324,37 @@ export const InlineEditModalHost: React.FC = () => {
     discardDraft,
     publishItem,
     resetItemToDefault,
+    recordMediaAsset,
   } = useCms();
 
   const [textValue, setTextValue] = useState('');
   const [mediaPreviewUrl, setMediaPreviewUrl] = useState('');
+  const [memberName, setMemberName] = useState('');
+  const [memberPosition, setMemberPosition] = useState('');
+  const [memberContact, setMemberContact] = useState('');
+  const [memberPhone, setMemberPhone] = useState('');
+  const [addMemberModalOpen, setAddMemberModalOpen] = useState(false);
   const [mediaProgress, setMediaProgress] = useState<{ percent: number; stage: string } | null>(null);
   const [lastFile, setLastFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
+  const uploadingRef = useRef(false);
+  const submittingRef = useRef(false);
+
   const isVerifiedAdmin = Boolean(authReady && isAdmin && user?.emailVerified);
   const activeItem = activeInlineItemId ? CMS_REGISTRY_MAP[activeInlineItemId] : undefined;
+  const boardMemberIndex =
+    activeItem?.id === 'board_member_1_photo'
+      ? 1
+      : activeItem?.id === 'board_member_2_photo'
+        ? 2
+        : activeItem?.id === 'board_member_3_photo'
+          ? 3
+          : null;
+  const isBoardSectionMedia =
+    boardMemberIndex !== null || activeItem?.id === 'board_hero_image';
 
   // Initialize editor state when opening an item
   useEffect(() => {
@@ -263,25 +370,48 @@ export const InlineEditModalHost: React.FC = () => {
     } else {
       setMediaPreviewUrl(existingValue);
     }
-  }, [isVerifiedAdmin, activeItem?.id]);
 
-  // Upload newly selected gallery / camera image directly to Cloudinary and save secure_url to Firestore
+    if (boardMemberIndex !== null) {
+      setMemberName(
+        getDraftValue(`board_member_${boardMemberIndex}_name`) ??
+          getPublished(`board_member_${boardMemberIndex}_name`)
+      );
+      setMemberPosition(
+        getDraftValue(`board_member_${boardMemberIndex}_role`) ??
+          getPublished(`board_member_${boardMemberIndex}_role`)
+      );
+      setMemberContact(
+        getDraftValue(`board_member_${boardMemberIndex}_contact`) ??
+          getPublished(`board_member_${boardMemberIndex}_contact`)
+      );
+      setMemberPhone(
+        getDraftValue(`board_member_${boardMemberIndex}_phone`) ??
+          getPublished(`board_member_${boardMemberIndex}_phone`)
+      );
+    }
+  }, [isVerifiedAdmin, activeItem?.id, boardMemberIndex]);
+
+  // Upload newly selected gallery / camera photo or video directly to Cloudinary and save secure_url to Firestore
   useEffect(() => {
     if (!isVerifiedAdmin || !activeItem || !pendingInlineMedia) return;
     if (pendingInlineMedia.itemId !== activeItem.id) return;
+    if (uploadingRef.current) return;
 
     const file = pendingInlineMedia.file;
+    const allowVideoForItem = Boolean(activeItem.allowVideo);
     setLastFile(file);
     const abortController = new AbortController();
     let cancelled = false;
 
     const uploadAndSave = async () => {
+      uploadingRef.current = true;
       setBusy(true);
       setErrorMsg(null);
       setSuccessMsg(null);
-      setMediaProgress({ percent: 5, stage: 'Preparing upload to Cloudinary...' });
+      setMediaProgress({ percent: 0, stage: 'Preparing upload to Cloudinary...' });
       try {
-        const result = await uploadImageToCloudinary(file, {
+        const result = await uploadMediaToCloudinary(file, {
+          allowVideo: allowVideoForItem,
           signal: abortController.signal,
           onProgress: (percent, stage) => {
             if (!cancelled) {
@@ -292,32 +422,53 @@ export const InlineEditModalHost: React.FC = () => {
         if (cancelled) return;
 
         setMediaPreviewUrl(result.secure_url);
-        setMediaProgress({ percent: 97, stage: 'Saving image URL to database...' });
+        setMediaProgress({ percent: 99, stage: 'Saving media URL & metadata to database...' });
 
-        await publishItem(activeItem.id, result.secure_url);
+        if (canPublishContent) {
+          await publishItem(activeItem.id, result.secure_url);
+          await recordMediaAsset(result, {
+            targetType: 'cms_item',
+            targetId: activeItem.id,
+          });
+        } else {
+          await saveDraft(activeItem.id, result.secure_url);
+        }
         if (cancelled) return;
 
-        setMediaProgress({ percent: 100, stage: 'Uploaded to Cloudinary & saved to database' });
-        setSuccessMsg('Image uploaded & saved to database!');
+        const isVideoResult = result.resource_type === 'video' || isVideoMediaUrl(result.secure_url);
+        setMediaProgress({
+          percent: 100,
+          stage: canPublishContent
+            ? `Uploaded ${isVideoResult ? 'video' : 'image'} to Cloudinary & saved`
+            : `Uploaded ${isVideoResult ? 'video' : 'image'} to draft`,
+        });
+        setSuccessMsg(
+          canPublishContent
+            ? `${isVideoResult ? 'Video' : 'Image'} uploaded & saved to database!`
+            : `${isVideoResult ? 'Video' : 'Image'} uploaded & saved as draft for review!`
+        );
         clearInlineMediaFile();
         showToast({
           type: 'success',
-          title: 'Image Uploaded & Saved',
+          title: canPublishContent
+            ? `${isVideoResult ? 'Video' : 'Image'} Uploaded & Saved`
+            : `${isVideoResult ? 'Video' : 'Image'} Saved as Draft`,
           message: `${activeItem.label} updated with Cloudinary URL.`,
         });
       } catch (error) {
         if (!cancelled) {
-          const msg = error instanceof Error ? error.message : 'Unable to upload image to Cloudinary.';
+          const msg = error instanceof Error ? error.message : 'Unable to upload media to Cloudinary.';
           setMediaProgress(null);
           setErrorMsg(msg);
           clearInlineMediaFile();
           showToast({
             type: 'error',
-            title: 'Image Upload Failed',
+            title: 'Media Upload Failed',
             message: msg,
           });
         }
       } finally {
+        uploadingRef.current = false;
         if (!cancelled) {
           setBusy(false);
         }
@@ -327,51 +478,83 @@ export const InlineEditModalHost: React.FC = () => {
     void uploadAndSave();
     return () => {
       cancelled = true;
+      uploadingRef.current = false;
       abortController.abort();
     };
   }, [isVerifiedAdmin, activeItem?.id, pendingInlineMedia]);
 
   if (!isVerifiedAdmin || !activeItem) {
-    return null;
+    return addMemberModalOpen ? (
+      <BoardMemberModal
+        open={addMemberModalOpen}
+        mode="create"
+        onClose={() => setAddMemberModalOpen(false)}
+      />
+    ) : null;
   }
 
   const pageName = CMS_PAGES.find(p => p.id === activeItem.pageId)?.name || activeItem.pageId;
   const publishedValue = getPublished(activeItem.id);
   const hasSavedDraft = getDraftValue(activeItem.id) !== undefined;
   const isMedia = activeItem.contentType !== 'text';
+  const allowVideoForModal = Boolean(activeItem.allowVideo);
   const currentWorkingValue = isMedia ? mediaPreviewUrl : textValue;
 
   const handleGalleryOrCameraUpload = async (file: File) => {
+    if (uploadingRef.current || submittingRef.current) return;
+    uploadingRef.current = true;
     setLastFile(file);
     setBusy(true);
     setErrorMsg(null);
     setSuccessMsg(null);
-    setMediaProgress({ percent: 5, stage: 'Preparing upload to Cloudinary...' });
+    setMediaProgress({ percent: 0, stage: 'Preparing upload to Cloudinary...' });
     try {
-      const result = await uploadImageToCloudinary(file, {
+      const result = await uploadMediaToCloudinary(file, {
+        allowVideo: allowVideoForModal,
         onProgress: (percent, stage) => setMediaProgress({ percent, stage }),
       });
       setMediaPreviewUrl(result.secure_url);
-      setMediaProgress({ percent: 97, stage: 'Saving image URL to database...' });
+      setMediaProgress({ percent: 99, stage: 'Saving media URL & metadata to database...' });
 
-      await publishItem(activeItem.id, result.secure_url);
-      setMediaProgress({ percent: 100, stage: 'Uploaded to Cloudinary & saved to database' });
-      setSuccessMsg('Image uploaded & saved to database!');
+      if (canPublishContent) {
+        await publishItem(activeItem.id, result.secure_url);
+        await recordMediaAsset(result, {
+          targetType: 'cms_item',
+          targetId: activeItem.id,
+        });
+      } else {
+        await saveDraft(activeItem.id, result.secure_url);
+      }
+      const isVideoResult = result.resource_type === 'video' || isVideoMediaUrl(result.secure_url);
+      setMediaProgress({
+        percent: 100,
+        stage: canPublishContent
+          ? `Uploaded ${isVideoResult ? 'video' : 'image'} to Cloudinary & saved`
+          : `Uploaded ${isVideoResult ? 'video' : 'image'} to draft`,
+      });
+      setSuccessMsg(
+        canPublishContent
+          ? `${isVideoResult ? 'Video' : 'Image'} uploaded & saved to database!`
+          : `${isVideoResult ? 'Video' : 'Image'} uploaded & saved as draft for review!`
+      );
       showToast({
         type: 'success',
-        title: 'Image Uploaded & Saved',
+        title: canPublishContent
+          ? `${isVideoResult ? 'Video' : 'Image'} Uploaded & Saved`
+          : `${isVideoResult ? 'Video' : 'Image'} Saved as Draft`,
         message: `${activeItem.label} updated with Cloudinary URL.`,
       });
     } catch (error) {
-      const msg = error instanceof Error ? error.message : 'Unable to upload selected image.';
+      const msg = error instanceof Error ? error.message : 'Unable to upload selected media.';
       setMediaProgress(null);
       setErrorMsg(msg);
       showToast({
         type: 'error',
-        title: 'Image Upload Failed',
+        title: 'Media Upload Failed',
         message: msg,
       });
     } finally {
+      uploadingRef.current = false;
       setBusy(false);
     }
   };
@@ -385,48 +568,97 @@ export const InlineEditModalHost: React.FC = () => {
     ) {
       return 'Report PDF URL must start with https://';
     }
+    if (
+      (activeItem.id === 'publications_featured_pdf_url' ||
+        activeItem.id === 'publications_doc_1_url' ||
+        activeItem.id === 'publications_doc_2_url' ||
+        activeItem.id === 'publications_doc_3_url') &&
+      currentWorkingValue.trim().toLowerCase() !== 'not_configured' &&
+      !/^https:\/\/[^\s]+$/i.test(currentWorkingValue.trim())
+    ) {
+      return 'Document PDF URL must start with https:// or be set to "not_configured"';
+    }
     return null;
   };
 
-  const handleSaveDraft = async () => {
-    const err = validateCurrent();
-    if (err) {
-      setErrorMsg(err);
-      return;
+  const saveBoardMemberFields = async (publishLive: boolean) => {
+    if (boardMemberIndex === null) return;
+    const pairs: Array<[string, string]> = [
+      [`board_member_${boardMemberIndex}_name`, memberName.trim() || 'Board Member'],
+      [`board_member_${boardMemberIndex}_role`, memberPosition.trim() || 'Board Member'],
+      [`board_member_${boardMemberIndex}_contact`, memberContact.trim() || '—'],
+      [`board_member_${boardMemberIndex}_phone`, memberPhone.trim() || '—'],
+    ];
+    for (const [id, val] of pairs) {
+      if (publishLive) {
+        await publishItem(id, val);
+      } else {
+        await saveDraft(id, val);
+      }
     }
+  };
+
+  const handleSaveDraft = async () => {
+    if (submittingRef.current || uploadingRef.current) return;
+    const skipMediaValidation =
+      boardMemberIndex !== null && isMedia && !currentWorkingValue.trim();
+    if (!skipMediaValidation) {
+      const err = validateCurrent();
+      if (err) {
+        setErrorMsg(err);
+        return;
+      }
+    }
+    submittingRef.current = true;
     setBusy(true);
     setErrorMsg(null);
     try {
-      await saveDraft(activeItem.id, currentWorkingValue);
+      if (!skipMediaValidation) {
+        await saveDraft(activeItem.id, currentWorkingValue);
+      }
+      await saveBoardMemberFields(false);
       setSuccessMsg('Saved as draft.');
       window.setTimeout(() => closeInlineEdit(), 450);
     } catch (error) {
       setErrorMsg(error instanceof Error ? error.message : 'Failed to save draft.');
     } finally {
+      submittingRef.current = false;
       setBusy(false);
     }
   };
 
   const handlePublish = async () => {
-    const err = validateCurrent();
-    if (err) {
-      setErrorMsg(err);
-      return;
+    if (submittingRef.current || uploadingRef.current) return;
+    const skipMediaValidation =
+      boardMemberIndex !== null && isMedia && !currentWorkingValue.trim();
+    if (!skipMediaValidation) {
+      const err = validateCurrent();
+      if (err) {
+        setErrorMsg(err);
+        return;
+      }
     }
+    submittingRef.current = true;
     setBusy(true);
     setErrorMsg(null);
     try {
-      await publishItem(activeItem.id, currentWorkingValue);
+      if (!skipMediaValidation) {
+        await publishItem(activeItem.id, currentWorkingValue);
+      }
+      await saveBoardMemberFields(true);
       setSuccessMsg('Published live!');
       window.setTimeout(() => closeInlineEdit(), 450);
     } catch (error) {
       setErrorMsg(error instanceof Error ? error.message : 'Failed to publish changes.');
     } finally {
+      submittingRef.current = false;
       setBusy(false);
     }
   };
 
   const handleDiscardDraft = async () => {
+    if (submittingRef.current || uploadingRef.current) return;
+    submittingRef.current = true;
     setBusy(true);
     setErrorMsg(null);
     try {
@@ -435,11 +667,14 @@ export const InlineEditModalHost: React.FC = () => {
     } catch (error) {
       setErrorMsg(error instanceof Error ? error.message : 'Failed to discard draft.');
     } finally {
+      submittingRef.current = false;
       setBusy(false);
     }
   };
 
   const handleResetDefault = async () => {
+    if (submittingRef.current || uploadingRef.current) return;
+    submittingRef.current = true;
     setBusy(true);
     setErrorMsg(null);
     try {
@@ -448,6 +683,7 @@ export const InlineEditModalHost: React.FC = () => {
     } catch (error) {
       setErrorMsg(error instanceof Error ? error.message : 'Failed to reset to default.');
     } finally {
+      submittingRef.current = false;
       setBusy(false);
     }
   };
@@ -492,26 +728,45 @@ export const InlineEditModalHost: React.FC = () => {
                 className={`relative rounded-xl overflow-hidden border border-slate-700 ${
                   activeItem.contentType === 'logo'
                     ? 'h-36 bg-[#EAEAEA] flex items-center justify-center p-4'
-                    : 'h-56 bg-slate-950'
+                    : 'min-h-[140px] max-h-[52vh] bg-slate-950 flex items-center justify-center'
                 }`}
               >
-                {mediaPreviewUrl && (
-                  <img
-                    src={mediaPreviewUrl}
-                    alt={`${activeItem.label} preview`}
-                    referrerPolicy="no-referrer"
-                    className={
-                      activeItem.contentType === 'logo'
-                        ? 'max-h-full w-auto object-contain'
-                        : 'w-full h-full object-cover'
-                    }
-                  />
+                {mediaPreviewUrl ? (
+                  isVideoMediaUrl(mediaPreviewUrl) ? (
+                    <BrandedVideo
+                      src={mediaPreviewUrl}
+                      controls
+                      playsInline
+                      className="w-full h-auto max-h-[52vh] object-contain bg-black"
+                    />
+                  ) : (
+                    <BrandedImage
+                      src={mediaPreviewUrl}
+                      alt={`${activeItem.label} preview`}
+                      referrerPolicy="no-referrer"
+                      disableLoader={activeItem.contentType === 'logo'}
+                      className={
+                        activeItem.contentType === 'logo'
+                          ? 'max-h-full w-auto object-contain'
+                          : 'w-full h-auto max-h-[52vh] object-contain mx-auto'
+                      }
+                    />
+                  )
+                ) : (
+                  <div className="flex flex-col items-center justify-center gap-2 p-6 text-center text-slate-400">
+                    <ImageIcon className="w-7 h-7 text-slate-500" />
+                    <p className="text-xs">
+                      No media uploaded yet. Select from Gallery or Camera below.
+                    </p>
+                  </div>
                 )}
                 {busy && mediaProgress && (
-                  <div className="absolute inset-0 bg-slate-950/75 flex flex-col items-center justify-center gap-2 p-4 text-center">
-                    <Loader2 className="w-7 h-7 animate-spin text-[#FFD600]" />
-                    <p className="text-xs font-bold text-white">{mediaProgress.stage}</p>
-                  </div>
+                  <RygnLoadingRing
+                    size="lg"
+                    statusText={mediaProgress.stage}
+                    progressPercent={mediaProgress.percent}
+                    overlayClassName="bg-slate-950/65"
+                  />
                 )}
               </div>
 
@@ -533,10 +788,10 @@ export const InlineEditModalHost: React.FC = () => {
               <div className="flex flex-wrap gap-2">
                 <label className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold text-white cursor-pointer flex items-center justify-center gap-1.5 transition">
                   <Upload className="w-4 h-4 text-[#FFD600]" />
-                  <span>Gallery</span>
+                  <span>{allowVideoForModal ? 'Gallery (Photo / Video)' : 'Gallery'}</span>
                   <input
                     type="file"
-                    accept="image/*"
+                    accept={allowVideoForModal ? 'image/*,video/*' : 'image/*'}
                     disabled={busy}
                     onChange={e => {
                       const file = e.target.files?.[0];
@@ -546,6 +801,24 @@ export const InlineEditModalHost: React.FC = () => {
                     className="sr-only"
                   />
                 </label>
+
+                {allowVideoForModal && (
+                  <label className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold text-white cursor-pointer flex items-center justify-center gap-1.5 transition">
+                    <Film className="w-4 h-4 text-[#FFD600]" />
+                    <span>Video</span>
+                    <input
+                      type="file"
+                      accept="video/*"
+                      disabled={busy}
+                      onChange={e => {
+                        const file = e.target.files?.[0];
+                        e.target.value = '';
+                        if (file) void handleGalleryOrCameraUpload(file);
+                      }}
+                      className="sr-only"
+                    />
+                  </label>
+                )}
 
                 <label className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold text-white cursor-pointer flex items-center justify-center gap-1.5 transition">
                   <Camera className="w-4 h-4 text-[#FFD600]" />
@@ -568,10 +841,140 @@ export const InlineEditModalHost: React.FC = () => {
                   type="url"
                   value={mediaPreviewUrl.startsWith('data:') ? '' : mediaPreviewUrl}
                   onChange={e => setMediaPreviewUrl(e.target.value)}
-                  placeholder="Or paste https:// image URL..."
+                  placeholder={allowVideoForModal ? 'Or paste https:// photo or video URL...' : 'Or paste https:// image URL...'}
                   className="flex-1 min-w-[180px] bg-slate-950 border border-slate-700 focus:border-[#FFD600] rounded-xl px-3 py-2 text-xs text-white outline-none"
                 />
               </div>
+
+              {boardMemberIndex !== null && (
+                <div className="rounded-xl border border-slate-800 bg-slate-950/75 p-3.5 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-black uppercase tracking-wider text-[#FFD600]">
+                      Member Details (Publish Preview)
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        closeInlineEdit();
+                        setAddMemberModalOpen(true);
+                      }}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#0D5B36] hover:bg-[#094227] text-white text-[11px] font-bold cursor-pointer"
+                    >
+                      <UserPlus className="w-3 h-3 text-[#FFD600]" />
+                      <span>Add New Member</span>
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div className="space-y-1">
+                      <label className="block text-[10px] font-bold text-slate-400 uppercase">
+                        Name
+                      </label>
+                      <input
+                        type="text"
+                        value={memberName}
+                        onChange={e => setMemberName(e.target.value)}
+                        placeholder="Full name"
+                        className="w-full bg-slate-900 border border-slate-700 focus:border-[#FFD600] rounded-lg px-2.5 py-1.5 text-xs text-white outline-none"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="block text-[10px] font-bold text-slate-400 uppercase">
+                        Position
+                      </label>
+                      <input
+                        type="text"
+                        value={memberPosition}
+                        onChange={e => setMemberPosition(e.target.value)}
+                        placeholder="e.g., Board Chair"
+                        className="w-full bg-slate-900 border border-slate-700 focus:border-[#FFD600] rounded-lg px-2.5 py-1.5 text-xs text-white outline-none"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="block text-[10px] font-bold text-slate-400 uppercase">
+                        Contact
+                      </label>
+                      <input
+                        type="text"
+                        value={memberContact}
+                        onChange={e => setMemberContact(e.target.value)}
+                        placeholder="Email / contact handle"
+                        className="w-full bg-slate-900 border border-slate-700 focus:border-[#FFD600] rounded-lg px-2.5 py-1.5 text-xs text-white outline-none"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="block text-[10px] font-bold text-slate-400 uppercase">
+                        Phone Number
+                      </label>
+                      <input
+                        type="tel"
+                        value={memberPhone}
+                        onChange={e => setMemberPhone(e.target.value)}
+                        placeholder="+43 ..."
+                        className="w-full bg-slate-900 border border-slate-700 focus:border-[#FFD600] rounded-lg px-2.5 py-1.5 text-xs text-white outline-none"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Live Member Card Publish Preview */}
+                  <div className="rounded-xl bg-white text-slate-900 p-2.5 flex items-center gap-3">
+                    {mediaPreviewUrl ? (
+                      <BrandedImage
+                        src={mediaPreviewUrl}
+                        alt={memberName || 'Preview'}
+                        referrerPolicy="no-referrer"
+                        loaderSize="sm"
+                        className="w-14 h-auto max-h-20 rounded-lg object-contain bg-slate-100 shrink-0"
+                      />
+                    ) : (
+                      <div className="w-14 h-14 rounded-lg bg-slate-100 border border-slate-200 flex items-center justify-center shrink-0">
+                        <User className="w-6 h-6 text-[#0D5B36]" />
+                      </div>
+                    )}
+                    <div className="min-w-0 space-y-0.5 text-xs">
+                      <p className="text-sm font-black text-slate-950 tracking-tight truncate">
+                        {memberName.trim() || 'Name'}
+                      </p>
+                      <p className="text-[10px] font-extrabold uppercase tracking-wider text-[#0D5B36] truncate">
+                        {memberPosition.trim() || 'Position'}
+                      </p>
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-slate-600">
+                        {memberContact.trim() && (
+                          <span className="inline-flex items-center gap-1 truncate">
+                            <Mail className="w-3 h-3 text-[#0D5B36]" />
+                            <span>{memberContact.trim()}</span>
+                          </span>
+                        )}
+                        {memberPhone.trim() && (
+                          <span className="inline-flex items-center gap-1 truncate">
+                            <Phone className="w-3 h-3 text-[#0D5B36]" />
+                            <span>{memberPhone.trim()}</span>
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {isBoardSectionMedia && boardMemberIndex === null && (
+                <div className="rounded-xl border border-slate-800 bg-slate-950/75 px-3.5 py-2.5 flex items-center justify-between gap-2">
+                  <span className="text-[11px] text-slate-300 font-semibold">
+                    Want to add a new member with Name, Position, Contact &amp; Phone?
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      closeInlineEdit();
+                      setAddMemberModalOpen(true);
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#0D5B36] hover:bg-[#094227] text-white text-[11px] font-extrabold shrink-0 cursor-pointer"
+                  >
+                    <UserPlus className="w-3.5 h-3.5 text-[#FFD600]" />
+                    <span>Add Member</span>
+                  </button>
+                </div>
+              )}
             </div>
           ) : (
             <div className="space-y-3">
@@ -660,17 +1063,18 @@ export const InlineEditModalHost: React.FC = () => {
             </button>
             <button
               type="button"
-              disabled={busy}
+              disabled={busy || !canPublishContent}
+              title={!canPublishContent ? 'Admin or Editor access required to publish live' : undefined}
               onClick={() => void handlePublish()}
               className="flex-1 py-2.5 px-4 rounded-xl bg-[#FFD600] hover:bg-amber-400 disabled:opacity-50 text-slate-950 text-xs font-extrabold flex items-center justify-center gap-1.5 transition"
             >
               {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
-              <span>Publish Live</span>
+              <span>{canPublishContent ? 'Publish Live' : 'Publish (Admin/Editor)'}</span>
             </button>
           </div>
 
           <div className="flex items-center justify-between text-[11px] pt-1">
-            {hasSavedDraft ? (
+            {hasSavedDraft && canPublishContent ? (
               <button
                 type="button"
                 disabled={busy}
@@ -683,15 +1087,17 @@ export const InlineEditModalHost: React.FC = () => {
             ) : (
               <span />
             )}
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => void handleResetDefault()}
-              className="text-slate-400 hover:text-white font-semibold flex items-center gap-1"
-            >
-              <RotateCcw className="w-3 h-3" />
-              <span>Reset to Default</span>
-            </button>
+            {canPublishContent && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void handleResetDefault()}
+                className="text-slate-400 hover:text-white font-semibold flex items-center gap-1"
+              >
+                <RotateCcw className="w-3 h-3" />
+                <span>Reset to Default</span>
+              </button>
+            )}
           </div>
         </div>
       </div>

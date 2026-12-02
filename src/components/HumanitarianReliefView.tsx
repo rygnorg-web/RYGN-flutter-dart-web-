@@ -35,14 +35,15 @@ export const HumanitarianReliefView: React.FC = () => {
 
         {/* Featured Banner Card */}
         <div className="mt-6 rounded-2xl overflow-hidden border border-slate-200 bg-white shadow-xs">
-          <div className="relative h-[220px] @[500px]:h-[260px] bg-slate-100 overflow-hidden">
+          <div className="relative bg-slate-100 overflow-hidden">
             <EditableMedia
               itemId="humanitarian_hero_image"
               alt={pageTitle}
-              wrapperClassName="w-full h-full"
-              imgClassName="w-full h-full object-cover"
+              allowVideo
+              wrapperClassName="w-full"
+              imgClassName="w-full h-auto max-h-[75vh] object-contain mx-auto block"
               fallbackNode={
-                <div className="w-full h-full bg-gradient-to-br from-amber-900 to-slate-900 flex flex-col items-center justify-center px-6 text-center text-white">
+                <div className="w-full min-h-[200px] bg-gradient-to-br from-amber-900 to-slate-900 flex flex-col items-center justify-center px-6 py-10 text-center text-white">
                   <LifeBuoy className="w-10 h-10 text-[#FFD600] mb-2" />
                   <p className="text-sm font-bold">Humanitarian Assistance & Relief</p>
                 </div>

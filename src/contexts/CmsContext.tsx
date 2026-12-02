@@ -11,6 +11,7 @@ import {
   serverTimestamp,
   setDoc,
   Timestamp,
+  updateDoc,
   where,
 } from 'firebase/firestore';
 import {
@@ -28,9 +29,48 @@ import {
   CmsPageId,
   validateCmsValue,
 } from '../cms/contentRegistry';
+import type { CloudinaryUploadResult } from '../services/cloudinary';
 import { useFirebase } from './FirebaseContext';
 
 const PUBLISHED_CACHE_KEY = 'rygn_cms_published_cache_v1';
+const CUSTOM_PAGES_CACHE_KEY = 'rygn_custom_pages_cache_v1';
+
+export type CustomPageKind = 'page' | 'subpage';
+export type MediaAssetTargetType = 'cms_item' | 'custom_page' | 'news_article' | 'board_member';
+
+export interface CustomPageRecord {
+  pageDocId: string;
+  kind: CustomPageKind;
+  parentKey: string;
+  title: string;
+  subtitle: string;
+  bodyText: string;
+  mediaUrl: string;
+  sortOrder: number;
+  isPublic: boolean;
+  updatedBy: string;
+  updatedByEmail: string;
+  createdAtMs: number;
+  updatedAtMs: number;
+}
+
+export interface CreateCustomPageInput {
+  kind: CustomPageKind;
+  parentKey: string;
+  title: string;
+  subtitle?: string;
+  bodyText?: string;
+  mediaUrl?: string;
+}
+
+export interface UpdateCustomPagePatch {
+  parentKey?: string;
+  title?: string;
+  subtitle?: string;
+  bodyText?: string;
+  mediaUrl?: string;
+  sortOrder?: number;
+}
 
 export interface CmsPublishedRecord {
   itemId: string;
@@ -75,6 +115,7 @@ interface CmsContextValue {
   legacyMap: Record<string, string>;
   draftsMap: Record<string, CmsDraftRecord>;
   history: CmsHistoryRecord[];
+  customPages: CustomPageRecord[];
   cmsLoading: boolean;
   adminDataLoading: boolean;
   cmsError: string | null;
@@ -100,6 +141,13 @@ interface CmsContextValue {
   publishAllDrafts: (pageId?: CmsPageId) => Promise<number>;
   restoreValue: (itemId: string, value: string, mode: 'draft' | 'publish') => Promise<void>;
   resetItemToDefault: (itemId: string) => Promise<void>;
+  createCustomPage: (input: CreateCustomPageInput) => Promise<CustomPageRecord>;
+  updateCustomPage: (pageDocId: string, patch: UpdateCustomPagePatch) => Promise<void>;
+  deleteCustomPage: (pageDocId: string) => Promise<void>;
+  recordMediaAsset: (
+    asset: CloudinaryUploadResult,
+    target: { targetType: MediaAssetTargetType; targetId: string }
+  ) => Promise<string | null>;
 }
 
 const CmsContext = createContext<CmsContextValue | undefined>(undefined);
@@ -136,15 +184,42 @@ function saveCachedPublished(map: Record<string, string>) {
   }
 }
 
+function loadCachedCustomPages(): CustomPageRecord[] {
+  try {
+    const raw = localStorage.getItem(CUSTOM_PAGES_CACHE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) {
+      return parsed as CustomPageRecord[];
+    }
+  } catch {
+    // Ignore invalid local cache
+  }
+  return [];
+}
+
+function saveCachedCustomPages(pages: CustomPageRecord[]) {
+  try {
+    localStorage.setItem(CUSTOM_PAGES_CACHE_KEY, JSON.stringify(pages));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
 export const CmsProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { user, authReady, isAdmin } = useFirebase();
+  const { user, authReady, isAdmin, canEditContent, canPublishContent } = useFirebase();
 
   const [publishedMeta, setPublishedMeta] = useState<Record<string, CmsPublishedRecord>>({});
   const [publishedMap, setPublishedMap] = useState<Record<string, string>>(() => loadCachedPublished());
   const [legacyMap, setLegacyMap] = useState<Record<string, string>>({});
   const [draftsMap, setDraftsMap] = useState<Record<string, CmsDraftRecord>>({});
   const [history, setHistory] = useState<CmsHistoryRecord[]>([]);
-  const [cmsLoading, setCmsLoading] = useState(true);
+  const [customPages, setCustomPages] = useState<CustomPageRecord[]>(() => loadCachedCustomPages());
+  const [publishedLoaded, setPublishedLoaded] = useState(false);
+  const [legacyLoaded, setLegacyLoaded] = useState(false);
+  const [customPagesLoaded, setCustomPagesLoaded] = useState(false);
+  const [cmsLoadingTimedOut, setCmsLoadingTimedOut] = useState(false);
+  const cmsLoading = !cmsLoadingTimedOut && (!publishedLoaded || !legacyLoaded || !customPagesLoaded);
   const [adminDataLoading, setAdminDataLoading] = useState(false);
   const [cmsError, setCmsError] = useState<string | null>(null);
   const [editModeState, setEditModeState] = useState(false);
@@ -165,21 +240,25 @@ export const CmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setAdminDashboardOpenState(false);
       setActiveInlineItemId(null);
       setPendingInlineMedia(null);
+    } else if (!canEditContent) {
+      setEditModeState(false);
+      setActiveInlineItemId(null);
+      setPendingInlineMedia(null);
     }
-  }, [isVerifiedAdmin]);
+  }, [isVerifiedAdmin, canEditContent]);
 
-  const editMode = isVerifiedAdmin && editModeState;
+  const editMode = isVerifiedAdmin && canEditContent && editModeState;
   const adminDashboardOpen = isVerifiedAdmin && adminDashboardOpenState;
 
   const setEditMode = useCallback(
     (enabled: boolean) => {
-      if (!isVerifiedAdmin) {
+      if (!isVerifiedAdmin || !canEditContent) {
         setEditModeState(false);
         return;
       }
       setEditModeState(enabled);
     },
-    [isVerifiedAdmin]
+    [isVerifiedAdmin, canEditContent]
   );
 
   const setAdminDashboardOpen = useCallback(
@@ -195,10 +274,10 @@ export const CmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const openInlineEdit = useCallback(
     (itemId: string) => {
-      if (!isVerifiedAdmin) return;
+      if (!isVerifiedAdmin || !canEditContent) return;
       setActiveInlineItemId(itemId);
     },
-    [isVerifiedAdmin]
+    [isVerifiedAdmin, canEditContent]
   );
 
   const closeInlineEdit = useCallback(() => {
@@ -208,11 +287,11 @@ export const CmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const openInlineMediaFile = useCallback(
     (itemId: string, file: File) => {
-      if (!isVerifiedAdmin) return;
+      if (!isVerifiedAdmin || !canEditContent) return;
       setPendingInlineMedia({ itemId, file });
       setActiveInlineItemId(itemId);
     },
-    [isVerifiedAdmin]
+    [isVerifiedAdmin, canEditContent]
   );
 
   const clearInlineMediaFile = useCallback(() => {
@@ -222,6 +301,11 @@ export const CmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // Subscribe to public published CMS items + legacy config fallbacks
   useEffect(() => {
     let active = true;
+    const safetyTimer = window.setTimeout(() => {
+      if (active) {
+        setCmsLoadingTimedOut(true);
+      }
+    }, 6000);
 
     const loadLegacyFallbacks = async () => {
       try {
@@ -309,6 +393,10 @@ export const CmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             setFatalError(structuredError);
           }
         }
+      } finally {
+        if (active) {
+          setLegacyLoaded(true);
+        }
       }
     };
 
@@ -347,11 +435,11 @@ export const CmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setPublishedMeta(nextMeta);
         setPublishedMap(nextValues);
         saveCachedPublished(nextValues);
-        setCmsLoading(false);
+        setPublishedLoaded(true);
       },
       error => {
         if (!active) return;
-        setCmsLoading(false);
+        setPublishedLoaded(true);
         if (isFirestoreOfflineError(error)) {
           console.warn('Firestore live CMS listener offline; displaying cached/default content.');
           return;
@@ -366,9 +454,63 @@ export const CmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     );
 
+    const customPagesQuery = query(collection(db, 'custom_pages'), where('isPublic', '==', true));
+    const unsubscribeCustomPages = onSnapshot(
+      customPagesQuery,
+      snapshot => {
+        if (!active) return;
+        const nextPages: CustomPageRecord[] = [];
+        snapshot.forEach(docSnap => {
+          const data = docSnap.data();
+          const pageDocId = typeof data.pageDocId === 'string' ? data.pageDocId : docSnap.id;
+          const kind = data.kind === 'page' || data.kind === 'subpage' ? data.kind : null;
+          if (!kind) return;
+          if (typeof data.title !== 'string' || !data.title.trim()) return;
+
+          nextPages.push({
+            pageDocId,
+            kind,
+            parentKey: typeof data.parentKey === 'string' && data.parentKey ? data.parentKey : 'root',
+            title: data.title,
+            subtitle: typeof data.subtitle === 'string' ? data.subtitle : '',
+            bodyText: typeof data.bodyText === 'string' ? data.bodyText : '',
+            mediaUrl: typeof data.mediaUrl === 'string' ? data.mediaUrl : '',
+            sortOrder: typeof data.sortOrder === 'number' ? data.sortOrder : 0,
+            isPublic: Boolean(data.isPublic),
+            updatedBy: String(data.updatedBy || ''),
+            updatedByEmail: String(data.updatedByEmail || ''),
+            createdAtMs: timestampToMs(data.createdAt),
+            updatedAtMs: timestampToMs(data.updatedAt),
+          });
+        });
+
+        nextPages.sort((a, b) => a.sortOrder - b.sortOrder || a.createdAtMs - b.createdAtMs);
+        setCustomPages(nextPages);
+        saveCachedCustomPages(nextPages);
+        setCustomPagesLoaded(true);
+      },
+      error => {
+        if (!active) return;
+        setCustomPagesLoaded(true);
+        if (isFirestoreOfflineError(error)) {
+          console.warn('Firestore custom pages listener offline; displaying cached pages.');
+          return;
+        }
+        try {
+          handleFirestoreError(error, OperationType.LIST, 'custom_pages');
+        } catch (structuredError) {
+          if (active && structuredError instanceof Error) {
+            setFatalError(structuredError);
+          }
+        }
+      }
+    );
+
     return () => {
       active = false;
+      window.clearTimeout(safetyTimer);
       unsubscribePublished();
+      unsubscribeCustomPages();
     };
   }, []);
 
@@ -489,13 +631,29 @@ export const CmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const requireVerifiedAdmin = useCallback(() => {
     if (!authReady || !isAdmin || !user || !user.emailVerified || !user.email) {
-      throw new Error('Unauthorized: Verified administrator authentication is required.');
+      throw new Error('Unauthorized: Verified team authentication is required.');
     }
     return {
       uid: user.uid,
       email: user.email,
     };
   }, [authReady, isAdmin, user]);
+
+  const requireEditPermission = useCallback(() => {
+    const identity = requireVerifiedAdmin();
+    if (!canEditContent) {
+      throw new Error('Viewers have read-only access and cannot modify content.');
+    }
+    return identity;
+  }, [requireVerifiedAdmin, canEditContent]);
+
+  const requirePublishPermission = useCallback(() => {
+    const identity = requireVerifiedAdmin();
+    if (!canPublishContent) {
+      throw new Error('Contributors can save drafts; an Admin or Editor is required to publish live.');
+    }
+    return identity;
+  }, [requireVerifiedAdmin, canPublishContent]);
 
   const recordHistory = useCallback(
     async (
@@ -542,7 +700,7 @@ export const CmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const saveDraft = useCallback(
     async (itemId: string, rawValue: string) => {
-      const admin = requireVerifiedAdmin();
+      const admin = requireEditPermission();
       const item = CMS_REGISTRY_MAP[itemId];
       if (!item) throw new Error(`Unknown content item: ${itemId}`);
 
@@ -585,12 +743,12 @@ export const CmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         handleFirestoreError(error, OperationType.WRITE, draftPath);
       }
     },
-    [requireVerifiedAdmin, draftsMap, getPublished, recordHistory]
+    [requireEditPermission, draftsMap, getPublished, recordHistory]
   );
 
   const discardDraft = useCallback(
     async (itemId: string) => {
-      requireVerifiedAdmin();
+      requirePublishPermission();
       const draftPath = `cms_drafts/${itemId}`;
       try {
         await deleteDoc(doc(db, 'cms_drafts', itemId));
@@ -603,12 +761,12 @@ export const CmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         handleFirestoreError(error, OperationType.DELETE, draftPath);
       }
     },
-    [requireVerifiedAdmin]
+    [requirePublishPermission]
   );
 
   const publishItem = useCallback(
     async (itemId: string, overrideValue?: string) => {
-      const admin = requireVerifiedAdmin();
+      const admin = requirePublishPermission();
       const item = CMS_REGISTRY_MAP[itemId];
       if (!item) throw new Error(`Unknown content item: ${itemId}`);
 
@@ -658,7 +816,7 @@ export const CmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const publishAllDrafts = useCallback(
     async (pageId?: CmsPageId): Promise<number> => {
-      requireVerifiedAdmin();
+      requirePublishPermission();
       const targetDrafts = Object.values(draftsMap).filter(d => !pageId || d.pageId === pageId);
       let count = 0;
       for (const draft of targetDrafts) {
@@ -667,12 +825,12 @@ export const CmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
       return count;
     },
-    [requireVerifiedAdmin, draftsMap, publishItem]
+    [requirePublishPermission, draftsMap, publishItem]
   );
 
   const restoreValue = useCallback(
     async (itemId: string, rawValue: string, mode: 'draft' | 'publish') => {
-      const admin = requireVerifiedAdmin();
+      const admin = mode === 'publish' ? requirePublishPermission() : requireEditPermission();
       const item = CMS_REGISTRY_MAP[itemId];
       if (!item) throw new Error(`Unknown content item: ${itemId}`);
 
@@ -737,7 +895,7 @@ export const CmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const resetItemToDefault = useCallback(
     async (itemId: string) => {
-      requireVerifiedAdmin();
+      requirePublishPermission();
       try {
         await deleteDoc(doc(db, 'cms_published', itemId));
         if (draftsMap[itemId]) {
@@ -752,7 +910,265 @@ export const CmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         handleFirestoreError(error, OperationType.DELETE, `cms_published/${itemId}`);
       }
     },
-    [requireVerifiedAdmin, draftsMap]
+    [requirePublishPermission, draftsMap]
+  );
+
+  const createCustomPage = useCallback(
+    async (input: CreateCustomPageInput): Promise<CustomPageRecord> => {
+      const admin = requirePublishPermission();
+      const title = input.title.trim();
+      if (!title || title.length > 200) {
+        throw new Error('Title is required and must be 200 characters or fewer.');
+      }
+
+      const subtitle = (input.subtitle ?? '').trim().slice(0, 500);
+      const bodyText = (input.bodyText ?? '').slice(0, 100000);
+      const mediaUrl = (input.mediaUrl ?? '').trim();
+      if (mediaUrl && !isValidHeroImageUrl(mediaUrl)) {
+        throw new Error('Media URL must be a valid HTTPS link or uploaded image.');
+      }
+
+      const sanitizedParent =
+        input.kind === 'page'
+          ? 'root'
+          : (input.parentKey || 'about').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 100);
+      if (input.kind === 'subpage' && (!sanitizedParent || sanitizedParent === 'root')) {
+        throw new Error('Subpages must belong to a valid parent page.');
+      }
+
+      const randomSuffix = Math.random().toString(36).slice(2, 7);
+      const pageDocId = `custom_${input.kind}_${Date.now()}_${randomSuffix}`;
+      const nextSortOrder =
+        customPages.reduce((max, item) => Math.max(max, item.sortOrder), 0) + 10;
+
+      const docPath = `custom_pages/${pageDocId}`;
+      try {
+        await setDoc(doc(db, 'custom_pages', pageDocId), {
+          pageDocId,
+          kind: input.kind,
+          parentKey: sanitizedParent,
+          title,
+          subtitle,
+          bodyText,
+          mediaUrl,
+          sortOrder: Math.min(100000, nextSortOrder),
+          isPublic: true,
+          updatedBy: admin.uid,
+          updatedByEmail: admin.email,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+
+        const created: CustomPageRecord = {
+          pageDocId,
+          kind: input.kind,
+          parentKey: sanitizedParent,
+          title,
+          subtitle,
+          bodyText,
+          mediaUrl,
+          sortOrder: Math.min(100000, nextSortOrder),
+          isPublic: true,
+          updatedBy: admin.uid,
+          updatedByEmail: admin.email,
+          createdAtMs: Date.now(),
+          updatedAtMs: Date.now(),
+        };
+
+        setCustomPages(prev => {
+          if (prev.some(p => p.pageDocId === pageDocId)) return prev;
+          const next = [...prev, created].sort(
+            (a, b) => a.sortOrder - b.sortOrder || a.createdAtMs - b.createdAtMs
+          );
+          saveCachedCustomPages(next);
+          return next;
+        });
+
+        return created;
+      } catch (error) {
+        handleFirestoreError(error, OperationType.CREATE, docPath);
+        throw error;
+      }
+    },
+    [requireVerifiedAdmin, customPages]
+  );
+
+  const updateCustomPage = useCallback(
+    async (pageDocId: string, patch: UpdateCustomPagePatch) => {
+      const admin = requirePublishPermission();
+      const existingPage = customPages.find(p => p.pageDocId === pageDocId);
+      if (!existingPage) {
+        throw new Error('Custom page was not found.');
+      }
+
+      const nextTitle = (patch.title !== undefined ? patch.title : existingPage.title).trim();
+      if (!nextTitle || nextTitle.length > 200) {
+        throw new Error('Title is required and must be 200 characters or fewer.');
+      }
+
+      const nextSubtitle = (patch.subtitle !== undefined ? patch.subtitle : existingPage.subtitle)
+        .trim()
+        .slice(0, 500);
+      const nextBodyText = (
+        patch.bodyText !== undefined ? patch.bodyText : existingPage.bodyText
+      ).slice(0, 100000);
+      const nextMediaUrl = (
+        patch.mediaUrl !== undefined ? patch.mediaUrl : existingPage.mediaUrl
+      ).trim();
+      if (nextMediaUrl && !isValidHeroImageUrl(nextMediaUrl)) {
+        throw new Error('Media URL must be a valid HTTPS link or uploaded image.');
+      }
+
+      const nextParentKey =
+        existingPage.kind === 'page'
+          ? 'root'
+          : (patch.parentKey ?? existingPage.parentKey)
+              .replace(/[^a-zA-Z0-9_-]/g, '')
+              .slice(0, 100) || existingPage.parentKey;
+
+      const nextSortOrder =
+        typeof patch.sortOrder === 'number'
+          ? Math.max(0, Math.min(100000, patch.sortOrder))
+          : existingPage.sortOrder;
+
+      const docPath = `custom_pages/${pageDocId}`;
+      try {
+        await updateDoc(doc(db, 'custom_pages', pageDocId), {
+          parentKey: nextParentKey,
+          title: nextTitle,
+          subtitle: nextSubtitle,
+          bodyText: nextBodyText,
+          mediaUrl: nextMediaUrl,
+          sortOrder: nextSortOrder,
+          isPublic: true,
+          updatedBy: admin.uid,
+          updatedByEmail: admin.email,
+          updatedAt: serverTimestamp(),
+        });
+
+        setCustomPages(prev => {
+          const next = prev.map(p =>
+            p.pageDocId === pageDocId
+              ? {
+                  ...p,
+                  parentKey: nextParentKey,
+                  title: nextTitle,
+                  subtitle: nextSubtitle,
+                  bodyText: nextBodyText,
+                  mediaUrl: nextMediaUrl,
+                  sortOrder: nextSortOrder,
+                  updatedBy: admin.uid,
+                  updatedByEmail: admin.email,
+                  updatedAtMs: Date.now(),
+                }
+              : p
+          );
+          saveCachedCustomPages(next);
+          return next;
+        });
+      } catch (error) {
+        handleFirestoreError(error, OperationType.UPDATE, docPath);
+        throw error;
+      }
+    },
+    [requirePublishPermission, customPages]
+  );
+
+  const deleteCustomPage = useCallback(
+    async (pageDocId: string) => {
+      requirePublishPermission();
+      const docPath = `custom_pages/${pageDocId}`;
+      try {
+        const children = customPages.filter(
+          p => p.kind === 'subpage' && p.parentKey === pageDocId
+        );
+        await deleteDoc(doc(db, 'custom_pages', pageDocId));
+        for (const child of children) {
+          await deleteDoc(doc(db, 'custom_pages', child.pageDocId));
+        }
+
+        setCustomPages(prev => {
+          const next = prev.filter(
+            p => p.pageDocId !== pageDocId && p.parentKey !== pageDocId
+          );
+          saveCachedCustomPages(next);
+          return next;
+        });
+      } catch (error) {
+        handleFirestoreError(error, OperationType.DELETE, docPath);
+        throw error;
+      }
+    },
+    [requirePublishPermission, customPages]
+  );
+
+  const recordMediaAsset = useCallback(
+    async (
+      asset: CloudinaryUploadResult,
+      target: { targetType: MediaAssetTargetType; targetId: string }
+    ): Promise<string | null> => {
+      const admin = requirePublishPermission();
+      const secureUrl = String(asset.secure_url || '').trim().slice(0, 2048);
+      const publicId = String(asset.public_id || '').trim().slice(0, 300);
+      if (!secureUrl || !/^https:\/\/[^\s]+$/i.test(secureUrl) || !publicId) {
+        throw new Error('Cloudinary upload result is missing a valid HTTPS URL or public ID.');
+      }
+
+      const resourceType: 'image' | 'video' | 'raw' =
+        asset.resource_type === 'video'
+          ? 'video'
+          : asset.resource_type === 'raw'
+            ? 'raw'
+            : 'image';
+      const assetFolder = String(asset.asset_folder ?? 'rygn bucket').trim().slice(0, 128);
+      const format = String(asset.format ?? '').trim().slice(0, 32);
+      const width =
+        typeof asset.width === 'number' && Number.isFinite(asset.width)
+          ? Math.max(0, Math.min(100000, Math.round(asset.width)))
+          : 0;
+      const height =
+        typeof asset.height === 'number' && Number.isFinite(asset.height)
+          ? Math.max(0, Math.min(100000, Math.round(asset.height)))
+          : 0;
+      const bytes =
+        typeof asset.bytes === 'number' && Number.isFinite(asset.bytes)
+          ? Math.max(0, Math.min(10000000000, Math.round(asset.bytes)))
+          : 0;
+      const originalFilename = String(asset.original_filename ?? '').trim().slice(0, 300);
+      const targetId =
+        (target.targetId || 'unknown')
+          .replace(/[^a-zA-Z0-9_-]/g, '_')
+          .slice(0, 128) || 'unknown';
+
+      const randomSuffix = Math.random().toString(36).slice(2, 8);
+      const assetDocId = `asset_${Date.now()}_${randomSuffix}`;
+      const docPath = `media_assets/${assetDocId}`;
+
+      try {
+        await setDoc(doc(db, 'media_assets', assetDocId), {
+          assetDocId,
+          publicId,
+          secureUrl,
+          resourceType,
+          assetFolder,
+          format,
+          width,
+          height,
+          bytes,
+          originalFilename,
+          targetType: target.targetType,
+          targetId,
+          uploadedBy: admin.uid,
+          uploadedByEmail: admin.email,
+          createdAt: serverTimestamp(),
+        });
+        return assetDocId;
+      } catch (error) {
+        handleFirestoreError(error, OperationType.CREATE, docPath);
+        return null;
+      }
+    },
+    [requireVerifiedAdmin]
   );
 
   const clearCmsError = useCallback(() => setCmsError(null), []);
@@ -764,6 +1180,7 @@ export const CmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       legacyMap,
       draftsMap,
       history,
+      customPages,
       cmsLoading,
       adminDataLoading,
       cmsError,
@@ -789,6 +1206,10 @@ export const CmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       publishAllDrafts,
       restoreValue,
       resetItemToDefault,
+      createCustomPage,
+      updateCustomPage,
+      deleteCustomPage,
+      recordMediaAsset,
     }),
     [
       publishedMap,
@@ -796,6 +1217,7 @@ export const CmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       legacyMap,
       draftsMap,
       history,
+      customPages,
       cmsLoading,
       adminDataLoading,
       cmsError,
@@ -821,6 +1243,10 @@ export const CmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       publishAllDrafts,
       restoreValue,
       resetItemToDefault,
+      createCustomPage,
+      updateCustomPage,
+      deleteCustomPage,
+      recordMediaAsset,
     ]
   );
 

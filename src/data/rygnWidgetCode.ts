@@ -28,7 +28,7 @@ class _RYGNHomePageState extends State<RYGNHomePage> {
   String _selectedCountry = 'Global (English)';
   final ImagePicker _imagePicker = ImagePicker();
   File? _customHeroImageFile;
-  final String _publicHeroImageUrl = 'https://images.unsplash.com/photo-1529156069898-49953e39b3ac';
+  final String _publicHeroImageUrl = '';
 
   // Supported Countries List
   final List<String> _supportedCountries = const [

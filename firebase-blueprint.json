@@ -218,7 +218,7 @@
     },
     "AdminRecord": {
       "title": "AdminRecord",
-      "description": "Explicit admin role document keyed by Firebase Auth UID.",
+      "description": "Explicit team member and role document keyed by Firebase Auth UID.",
       "type": "object",
       "properties": {
         "email": {
@@ -226,6 +226,16 @@
           "format": "email",
           "minLength": 5,
           "maxLength": 254
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin", "editor", "contributor", "viewer"]
+        },
+        "inviteId": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
         },
         "grantedBy": {
           "type": "string",
@@ -239,6 +249,73 @@
         }
       },
       "required": ["email", "grantedBy", "createdAt"]
+    },
+    "MemberInvite": {
+      "title": "MemberInvite",
+      "description": "Admin-issued team invitation granting a specific role (admin, editor, contributor, viewer) upon verified Google sign-in.",
+      "type": "object",
+      "properties": {
+        "inviteId": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 5,
+          "maxLength": 254
+        },
+        "inviteeName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 100
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin", "editor", "contributor", "viewer"]
+        },
+        "note": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 240
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "accepted", "revoked"]
+        },
+        "invitedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "invitedByEmail": {
+          "type": "string",
+          "format": "email",
+          "minLength": 5,
+          "maxLength": 254
+        },
+        "acceptedBy": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 128
+        },
+        "acceptedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["inviteId", "email", "inviteeName", "role", "note", "status", "invitedBy", "invitedByEmail", "acceptedBy", "createdAt", "updatedAt"]
     },
     "UserPreferences": {
       "title": "UserPreferences",
@@ -269,6 +346,243 @@
         }
       },
       "required": ["ownerId", "country", "fontScale", "createdAt", "updatedAt"]
+    },
+    "CustomPage": {
+      "title": "CustomPage",
+      "description": "Admin-created dynamic page or subpage with editable title, subtitle, body text, and optional media.",
+      "type": "object",
+      "properties": {
+        "pageDocId": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["page", "subpage"]
+        },
+        "parentKey": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "subtitle": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 500
+        },
+        "bodyText": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 100000
+        },
+        "mediaUrl": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 750000
+        },
+        "sortOrder": {
+          "type": "number"
+        },
+        "isPublic": {
+          "type": "boolean"
+        },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedByEmail": {
+          "type": "string",
+          "format": "email",
+          "minLength": 5,
+          "maxLength": 254
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["pageDocId", "kind", "parentKey", "title", "subtitle", "bodyText", "mediaUrl", "sortOrder", "isPublic", "updatedBy", "updatedByEmail", "createdAt", "updatedAt"]
+    },
+    "AnalyticsEvent": {
+      "title": "AnalyticsEvent",
+      "description": "Privacy-safe real website visit and page view telemetry event recorded in Firestore.",
+      "type": "object",
+      "properties": {
+        "eventId": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "sessionId": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "visitorId": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "isNewSession": {
+          "type": "boolean"
+        },
+        "pageKey": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_:\\-]+$"
+        },
+        "pageTitle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "monthKey": {
+          "type": "string",
+          "minLength": 7,
+          "maxLength": 7,
+          "pattern": "^20[2-9][0-9]-(0[1-9]|1[0-2])$"
+        },
+        "dayKey": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^20[2-9][0-9]-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$"
+        },
+        "country": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "countryCode": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 2,
+          "pattern": "^[A-Z]{2}$"
+        },
+        "region": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 80
+        },
+        "timezone": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "deviceType": {
+          "type": "string",
+          "enum": ["mobile", "tablet", "desktop"]
+        },
+        "referrer": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["eventId", "sessionId", "visitorId", "isNewSession", "pageKey", "pageTitle", "monthKey", "dayKey", "country", "countryCode", "region", "timezone", "deviceType", "referrer", "createdAt"]
+    },
+    "MediaAssetRecord": {
+      "title": "MediaAssetRecord",
+      "description": "Cloudinary uploaded media asset metadata linked to RYGN content slots or custom pages.",
+      "type": "object",
+      "properties": {
+        "assetDocId": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "publicId": {
+          "type": "string",
+          "description": "Cloudinary public_id returned after upload",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "secureUrl": {
+          "type": "string",
+          "description": "Cloudinary HTTPS secure_url",
+          "minLength": 10,
+          "maxLength": 2048,
+          "pattern": "^https://[^\\s]+$"
+        },
+        "resourceType": {
+          "type": "string",
+          "enum": ["image", "video", "raw"]
+        },
+        "assetFolder": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 128
+        },
+        "format": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 32
+        },
+        "width": {
+          "type": "number"
+        },
+        "height": {
+          "type": "number"
+        },
+        "bytes": {
+          "type": "number"
+        },
+        "originalFilename": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 300
+        },
+        "targetType": {
+          "type": "string",
+          "enum": ["cms_item", "custom_page", "news_article", "board_member"]
+        },
+        "targetId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "uploadedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "uploadedByEmail": {
+          "type": "string",
+          "format": "email",
+          "minLength": 5,
+          "maxLength": 254
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["assetDocId", "publicId", "secureUrl", "resourceType", "assetFolder", "format", "width", "height", "bytes", "originalFilename", "targetType", "targetId", "uploadedBy", "uploadedByEmail", "createdAt"]
     }
   },
   "firestore": {
@@ -313,6 +627,30 @@
         "$ref": "#/entities/UserPreferences"
       },
       "description": "User preferences."
+    },
+    "/custom_pages/{pageDocId}": {
+      "schema": {
+        "$ref": "#/entities/CustomPage"
+      },
+      "description": "Dynamic admin-created pages and subpages. Public read (isPublic == true); verified admin create/update/delete."
+    },
+    "/analytics_events/{eventId}": {
+      "schema": {
+        "$ref": "#/entities/AnalyticsEvent"
+      },
+      "description": "Immutable website visit and page view analytics events. Validated public create; admin-only read."
+    },
+    "/media_assets/{assetDocId}": {
+      "schema": {
+        "$ref": "#/entities/MediaAssetRecord"
+      },
+      "description": "Cloudinary uploaded media metadata (secureUrl, publicId, format, dimensions, bytes). Admin-only read/create."
+    },
+    "/member_invites/{inviteId}": {
+      "schema": {
+        "$ref": "#/entities/MemberInvite"
+      },
+      "description": "Role-scoped invitations for Admin, Editor, Contributor, or Viewer access."
     }
   }
 }

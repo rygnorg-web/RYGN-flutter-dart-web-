@@ -11,6 +11,9 @@ import {
   LogOut,
   X,
   RotateCw,
+  ArrowLeft,
+  ChevronRight,
+  Plus,
 } from 'lucide-react';
 import {
   doc,
@@ -26,18 +29,53 @@ import {
   OperationType,
 } from '../firebase';
 import { useFirebase } from '../contexts/FirebaseContext';
-import { useCms } from '../contexts/CmsContext';
+import {
+  CustomPageKind,
+  CustomPageRecord,
+  useCms,
+} from '../contexts/CmsContext';
+import { useToast } from '../contexts/ToastContext';
 import { CmsPageId } from '../cms/contentRegistry';
 import { AdminControlCenter } from './AdminControlCenter';
+import {
+  CustomPageEditorModal,
+  CustomPageView,
+  CustomParentOption,
+} from './CustomPageManager';
 import { DonateView } from './DonateView';
 import { HumanitarianReliefView } from './HumanitarianReliefView';
 import { EditableMedia, EditableText } from './InlineEditable';
 import { YouthEducationView } from './YouthEducationView';
+import { LatestNewsView } from './LatestNewsView';
+import { MediaPressView } from './MediaPressView';
+import { PublicationsReportsView } from './PublicationsReportsView';
 import { FooterViewTarget, OrganizationFooter } from './OrganizationFooter';
+import { trackPageView } from '../services/analytics';
+import {
+  clearInviteIdFromUrl,
+  getPendingInviteIdFromUrl,
+  TEAM_ROLE_MAP,
+} from '../services/teamInvites';
+import { HorizonCarousel, HorizonSlide } from './HorizonCarousel';
+import { MeetOurBoardView } from './MeetOurBoardView';
 
 export const RygnWebApp: React.FC = () => {
-  const { user, authReady, isAdmin, authLoading, authError, signInWithGoogle, signOutUser, clearAuthError } =
-    useFirebase();
+  const {
+    user,
+    authReady,
+    isAdmin,
+    userRole,
+    canEditContent,
+    canPublishContent,
+    pendingInvite,
+    acceptPendingInvite,
+    dismissPendingInvite,
+    authLoading,
+    authError,
+    signInWithGoogle,
+    signOutUser,
+    clearAuthError,
+  } = useFirebase();
   const {
     editMode,
     setEditMode,
@@ -45,10 +83,28 @@ export const RygnWebApp: React.FC = () => {
     setAdminDashboardOpen,
     getEffectiveValue,
     pendingDraftCount,
+    customPages,
+    deleteCustomPage,
   } = useCms();
+  const { showToast } = useToast();
 
   const [currentView, setCurrentView] = useState<
-    'home' | 'donate' | 'mission' | 'leadership' | 'youth_education' | 'humanitarian_relief' | 'membership'
+    | 'home'
+    | 'donate'
+    | 'mission'
+    | 'leadership'
+    | 'youth_education'
+    | 'humanitarian_relief'
+    | 'membership'
+    | 'latest_news'
+    | 'media_press'
+    | 'publications_reports'
+    | 'about_us'
+    | 'our_work'
+    | 'news_hub'
+    | 'work_with_us'
+    | 'meet_our_board'
+    | 'custom_page'
   >('home');
 
   const isVerifiedAdmin = Boolean(authReady && isAdmin && user && user.emailVerified);
@@ -69,19 +125,141 @@ export const RygnWebApp: React.FC = () => {
   const [countryCustomized, setCountryCustomized] = useState(false);
   const [showCountryModal, setShowCountryModal] = useState(false);
   const [showNavMenu, setShowNavMenu] = useState(false);
-  const [expandedNavItem, setExpandedNavItem] = useState<string | null>(null);
+  const [hubDropdownOpen, setHubDropdownOpen] = useState(true);
+  const [pageTransition, setPageTransition] = useState<'none' | 'slide-right'>('none');
+  const [menuTransition, setMenuTransition] = useState<'none' | 'slide-left'>('none');
+  const [transitionKey, setTransitionKey] = useState(0);
+  const [activeCustomPageId, setActiveCustomPageId] = useState<string | null>(null);
+  const [customModalState, setCustomModalState] = useState<{
+    open: boolean;
+    mode: 'create' | 'edit';
+    kind: CustomPageKind;
+    parentKey: string;
+    editingPage: CustomPageRecord | null;
+  }>({
+    open: false,
+    mode: 'create',
+    kind: 'page',
+    parentKey: 'about',
+    editingPage: null,
+  });
+  const [latestNewsFocus, setLatestNewsFocus] = useState<{ itemId: string; token: number } | null>(
+    null
+  );
+  const [mediaPressFocus, setMediaPressFocus] = useState<{ itemId: string; token: number } | null>(
+    null
+  );
   const prefsExistRef = useRef(false);
 
   // Hidden Admin Entry States (zero visible triggers for public users)
   const [hiddenAuthModalOpen, setHiddenAuthModalOpen] = useState(false);
+  const [inviteModalOpen, setInviteModalOpen] = useState(() => Boolean(getPendingInviteIdFromUrl()));
   const tapTimestampsRef = useRef<number[]>([]);
   const longPressTimerRef = useRef<number | null>(null);
+
+  const navigateWithSlideRight = (targetView: typeof currentView, focusItemId?: string) => {
+    setLatestNewsFocus(
+      targetView === 'latest_news' && focusItemId
+        ? { itemId: focusItemId, token: Date.now() }
+        : null
+    );
+    setMediaPressFocus(
+      targetView === 'media_press' && focusItemId
+        ? { itemId: focusItemId, token: Date.now() }
+        : null
+    );
+    setMenuTransition('none');
+    setPageTransition('slide-right');
+    setHubDropdownOpen(true);
+    setTransitionKey(prev => prev + 1);
+    setShowNavMenu(false);
+    setCurrentView(targetView);
+  };
+
+  const navigateToCustomPage = (pageDocId: string) => {
+    setActiveCustomPageId(pageDocId);
+    navigateWithSlideRight('custom_page');
+  };
+
+  const handleOpenHorizonSlide = (slide: HorizonSlide) => {
+    if (slide.targetView === 'custom_page' && slide.customPageDocId) {
+      navigateToCustomPage(slide.customPageDocId);
+      return;
+    }
+    if (slide.targetView === 'custom_page') return;
+    navigateWithSlideRight(slide.targetView, slide.articleId);
+  };
+
+  const openCreateCustomModal = (kind: CustomPageKind, parentKey = 'about') => {
+    setCustomModalState({
+      open: true,
+      mode: 'create',
+      kind,
+      parentKey,
+      editingPage: null,
+    });
+  };
+
+  const openEditCustomModal = (page: CustomPageRecord) => {
+    setCustomModalState({
+      open: true,
+      mode: 'edit',
+      kind: page.kind,
+      parentKey: page.parentKey,
+      editingPage: page,
+    });
+  };
+
+  const openMenuWithSlideLeft = () => {
+    setPageTransition('none');
+    setMenuTransition('slide-left');
+    setTransitionKey(prev => prev + 1);
+    setShowNavMenu(true);
+  };
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'auto' });
   }, [currentView, showNavMenu]);
 
+  // Record real website visits & page views to Firestore
+  useEffect(() => {
+    if (showNavMenu || adminDashboardOpen) return;
+
+    const VIEW_TITLES: Record<string, string> = {
+      home: 'Home',
+      donate: 'Donate',
+      mission: 'Mission & Vision',
+      leadership: 'Leadership',
+      youth_education: 'Youth Education',
+      humanitarian_relief: 'Humanitarian Relief',
+      membership: 'Membership',
+      latest_news: 'Latest News',
+      media_press: 'Media & Press',
+      publications_reports: 'Publications & Reports',
+      about_us: 'About Us',
+      our_work: 'Our Work',
+      news_hub: 'News',
+      work_with_us: 'Work with Us',
+      meet_our_board: 'Meet Our Board',
+    };
+
+    if (currentView === 'custom_page') {
+      if (!activeCustomPageId) return;
+      const customPage = customPages.find(p => p.pageDocId === activeCustomPageId);
+      if (!customPage) return;
+      void trackPageView(`custom_${customPage.pageDocId}`, customPage.title);
+      return;
+    }
+
+    const title = VIEW_TITLES[currentView] || currentView;
+    void trackPageView(currentView, title);
+  }, [currentView, activeCustomPageId, showNavMenu, adminDashboardOpen, customPages]);
+
   const handleFooterNavigate = (view: FooterViewTarget) => {
+    setLatestNewsFocus(null);
+    setMediaPressFocus(null);
+    setPageTransition('none');
+    setMenuTransition('none');
     setShowNavMenu(false);
     setCurrentView(view);
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -95,7 +273,7 @@ export const RygnWebApp: React.FC = () => {
 
   // Real-time Firestore subscriptions for authenticated user preferences
   useEffect(() => {
-    if (!user || !user.emailVerified) return;
+    if (!authReady || !user || !user.emailVerified) return;
 
     const prefPath = `users/${user.uid}/preferences/simulator`;
     const unsubscribePrefs = onSnapshot(
@@ -125,25 +303,59 @@ export const RygnWebApp: React.FC = () => {
     return () => {
       unsubscribePrefs();
     };
-  }, [user]);
+  }, [authReady, user]);
 
-  // Turn on Edit Mode automatically upon verified admin login through hidden trigger;
-  // immediately dismiss & sign out non-admin accounts attempting hidden entry.
+  // Turn on Edit Mode or Dashboard automatically upon verified login;
+  // surface pending invitation acceptance if invited; reject unauthorized accounts.
   useEffect(() => {
     if (!authReady) return;
+
+    if (pendingInvite && !isAdmin && user) {
+      setHiddenAuthModalOpen(false);
+      setInviteModalOpen(true);
+      return;
+    }
 
     if (hiddenAuthModalOpen && user) {
       if (isAdmin && user.emailVerified) {
         setHiddenAuthModalOpen(false);
-        setEditMode(true);
+        setInviteModalOpen(false);
+        const roleLabel = TEAM_ROLE_MAP[userRole || 'admin']?.label || 'Admin';
+        showToast({
+          type: 'success',
+          title: `Signed in as ${roleLabel}`,
+          message: user.email || undefined,
+        });
+        if (canEditContent) {
+          setEditMode(true);
+        } else {
+          setAdminDashboardOpen(true);
+        }
       } else {
         setHiddenAuthModalOpen(false);
         setEditMode(false);
         setAdminDashboardOpen(false);
+        showToast({
+          type: 'error',
+          title: 'Admin access denied',
+          message: 'Please verify with an authorized or invited RYGN Google account.',
+        });
         void signOutUser();
       }
     }
-  }, [authReady, user, isAdmin, hiddenAuthModalOpen, setEditMode, setAdminDashboardOpen, signOutUser]);
+  }, [
+    authReady,
+    user,
+    isAdmin,
+    userRole,
+    canEditContent,
+    pendingInvite,
+    hiddenAuthModalOpen,
+    setEditMode,
+    setAdminDashboardOpen,
+    signOutUser,
+    showToast,
+  ]);
 
   // Private keyboard shortcut (Ctrl+Shift+A / Cmd+Shift+A)
   useEffect(() => {
@@ -201,6 +413,8 @@ export const RygnWebApp: React.FC = () => {
       return;
     }
 
+    setPageTransition('none');
+    setMenuTransition('none');
     setCurrentView('home');
     setShowNavMenu(false);
   };
@@ -254,15 +468,17 @@ export const RygnWebApp: React.FC = () => {
   const navGroups = [
     {
       key: 'about',
+      hubView: 'about_us' as const,
       labelItemId: 'nav_group_about_label',
       subItems: [
         { itemId: 'nav_item_org_gov', view: 'home' as const },
-        { itemId: 'nav_item_mission', view: 'home' as const },
+        { itemId: 'nav_item_mission', view: 'mission' as const },
         { itemId: 'nav_item_leadership', view: 'leadership' as const },
       ],
     },
     {
       key: 'work',
+      hubView: 'our_work' as const,
       labelItemId: 'nav_group_work_label',
       subItems: [
         { itemId: 'nav_item_work_1', view: 'home' as const },
@@ -273,15 +489,17 @@ export const RygnWebApp: React.FC = () => {
     },
     {
       key: 'news',
+      hubView: 'news_hub' as const,
       labelItemId: 'nav_group_news_label',
       subItems: [
-        { itemId: 'nav_item_news_1', view: 'home' as const },
-        { itemId: 'nav_item_news_2', view: 'home' as const },
-        { itemId: 'nav_item_news_3', view: 'home' as const },
+        { itemId: 'nav_item_news_1', view: 'latest_news' as const },
+        { itemId: 'nav_item_news_2', view: 'media_press' as const },
+        { itemId: 'nav_item_news_3', view: 'publications_reports' as const },
       ],
     },
     {
       key: 'partner',
+      hubView: 'work_with_us' as const,
       labelItemId: 'nav_group_partner_label',
       subItems: [
         { itemId: 'nav_item_partner_1', view: 'home' as const },
@@ -290,6 +508,8 @@ export const RygnWebApp: React.FC = () => {
       ],
     },
   ];
+
+  const activeNavHubGroup = navGroups.find(group => group.hubView === currentView) || null;
 
   // Comprehensive Supported Countries List
   const supportedCountries = [
@@ -651,7 +871,11 @@ export const RygnWebApp: React.FC = () => {
             {/* Right: Hamburger Menu */}
             <button
               type="button"
-              onClick={() => setShowNavMenu(prev => !prev)}
+              onClick={() => {
+                setMenuTransition('none');
+                setPageTransition('none');
+                setShowNavMenu(prev => !prev);
+              }}
               aria-label={showNavMenu ? 'Close navigation menu' : 'Open navigation menu'}
               aria-expanded={showNavMenu}
               className="p-1.5 text-slate-950 hover:opacity-75 transition cursor-pointer"
@@ -664,26 +888,46 @@ export const RygnWebApp: React.FC = () => {
         {/* ADMIN-ONLY EDIT MODE & DASHBOARD BAR (Strictly hidden from normal public visitors) */}
         {isVerifiedAdmin && (
           <div className="w-full bg-slate-50 border-b border-slate-200 shrink-0">
-            <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-2 flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setEditMode(!editMode)}
-                className={`flex-1 sm:flex-none py-2 px-4 rounded-lg text-[11px] font-extrabold flex items-center justify-center gap-1.5 transition shadow-xs cursor-pointer ${
-                  editMode
-                    ? 'bg-[#0D5B36] text-white'
-                    : 'bg-white text-slate-800 border border-slate-300 hover:bg-slate-100'
-                }`}
-              >
-                <Pencil className="w-3.5 h-3.5" />
-                <span>{editMode ? 'Edit Mode: ON' : 'Edit Mode: OFF'}</span>
-              </button>
+            <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-2 flex flex-wrap items-center gap-2">
+              {canEditContent && (
+                <button
+                  type="button"
+                  onClick={() => setEditMode(!editMode)}
+                  className={`flex-1 sm:flex-none py-2 px-4 rounded-lg text-[11px] font-extrabold flex items-center justify-center gap-1.5 transition shadow-xs cursor-pointer ${
+                    editMode
+                      ? 'bg-[#0D5B36] text-white'
+                      : 'bg-white text-slate-800 border border-slate-300 hover:bg-slate-100'
+                  }`}
+                >
+                  <Pencil className="w-3.5 h-3.5" />
+                  <span>{editMode ? 'Edit Mode: ON' : 'Edit Mode: OFF'}</span>
+                </button>
+              )}
+              {editMode && canPublishContent && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    openCreateCustomModal(
+                      activeNavHubGroup ? 'subpage' : 'page',
+                      activeNavHubGroup?.key || 'about'
+                    )
+                  }
+                  className="flex-1 sm:flex-none py-2 px-3.5 rounded-lg bg-[#FFD600] hover:bg-amber-400 text-slate-950 text-[11px] font-black flex items-center justify-center gap-1.5 shadow-xs transition cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
+                  <span>Add Page / Subpage</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setAdminDashboardOpen(true)}
                 className="flex-1 sm:flex-none py-2 px-4 rounded-lg bg-white hover:bg-slate-100 text-slate-900 border border-slate-300 text-[11px] font-extrabold flex items-center justify-center gap-1.5 transition cursor-pointer"
               >
                 <LayoutGrid className="w-3.5 h-3.5" />
-                <span>Dashboard{draftsCount > 0 ? ` (${draftsCount})` : ''}</span>
+                <span>
+                  Dashboard{draftsCount > 0 ? ` (${draftsCount})` : ''}
+                  {userRole && userRole !== 'admin' ? ` • ${TEAM_ROLE_MAP[userRole].label}` : ''}
+                </span>
               </button>
               <button
                 type="button"
@@ -701,60 +945,88 @@ export const RygnWebApp: React.FC = () => {
 
         {showNavMenu ? (
           <nav
+            key={`menu-${transitionKey}`}
             aria-label="Main Navigation Menu"
             style={{ zoom: rygnFontSizeScale }}
-            className="flex-1 w-full bg-white"
+            className={`flex-1 w-full bg-white overflow-x-clip ${
+              menuTransition === 'slide-left' ? 'rygn-slide-in-left' : ''
+            }`}
           >
             <div className="max-w-4xl mx-auto px-6 sm:px-8 py-8 sm:py-12">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-x-12 gap-y-6">
-                {navGroups.map(item => {
-                  const isExpanded = expandedNavItem === item.key;
-                  return (
-                    <div key={item.key}>
+                {navGroups.map(item => (
+                  <div key={item.key}>
+                    <div className="flex items-center justify-between gap-2">
                       <button
                         type="button"
-                        onClick={() => setExpandedNavItem(isExpanded ? null : item.key)}
-                        className="w-full flex items-center justify-between text-left text-[22px] font-black text-slate-950 tracking-tight hover:text-slate-700 transition cursor-pointer"
+                        onClick={() => navigateWithSlideRight(item.hubView)}
+                        className="flex-1 text-left text-[22px] font-black text-slate-950 tracking-tight hover:text-slate-700 transition cursor-pointer"
                       >
                         <EditableText itemId={item.labelItemId} directTapEdits={false} />
-                        <ChevronDown
-                          className={`w-5 h-5 text-slate-950 stroke-[2.25] transition-transform duration-200 ${
-                            isExpanded ? 'rotate-180' : ''
-                          }`}
-                        />
                       </button>
-                      {isExpanded && (
-                        <div className="mt-2.5 pl-1 space-y-2 border-l-2 border-[#FFD600]">
-                          {item.subItems.map(sub => (
-                            <button
-                              key={sub.itemId}
-                              type="button"
-                              onClick={() => {
-                                setShowNavMenu(false);
-                                setCurrentView(sub.view);
-                              }}
-                              className="block w-full text-left pl-3 py-1.5 text-base font-bold text-slate-950 hover:text-amber-600 transition cursor-pointer"
-                            >
-                              <EditableText itemId={sub.itemId} directTapEdits={false} />
-                            </button>
-                          ))}
-                        </div>
-                      )}
+                      <button
+                        type="button"
+                        onClick={() => navigateWithSlideRight(item.hubView)}
+                        aria-label={`Open ${item.key} page`}
+                        className="p-2 -mr-2 text-slate-950 hover:text-amber-600 transition cursor-pointer"
+                      >
+                        <ChevronDown className="w-5 h-5 text-slate-950 stroke-[2.25] transition-transform duration-200" />
+                      </button>
                     </div>
-                  );
-                })}
+                  </div>
+                ))}
                 <div>
                   <button
                     type="button"
-                    onClick={() => {
-                      setShowNavMenu(false);
-                      setCurrentView('membership');
-                    }}
+                    onClick={() => navigateWithSlideRight('membership')}
                     className="w-full flex items-center justify-between text-left text-[22px] font-black text-slate-950 tracking-tight hover:text-slate-700 transition cursor-pointer"
                   >
                     <EditableText itemId="nav_link_membership" directTapEdits={false} />
                   </button>
                 </div>
+                {customPages
+                  .filter(p => p.kind === 'page')
+                  .map(page => (
+                    <div key={page.pageDocId}>
+                      <div className="flex items-center justify-between gap-2">
+                        <button
+                          type="button"
+                          onClick={() => navigateToCustomPage(page.pageDocId)}
+                          className="flex-1 text-left text-[22px] font-black text-slate-950 tracking-tight hover:text-slate-700 transition cursor-pointer"
+                        >
+                          {page.title}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => navigateToCustomPage(page.pageDocId)}
+                          aria-label={`Open ${page.title} page`}
+                          className="p-2 -mr-2 text-slate-950 hover:text-amber-600 transition cursor-pointer"
+                        >
+                          <ChevronDown className="w-5 h-5 text-slate-950 stroke-[2.25]" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                {useDraftPreview && (
+                  <div className="md:col-span-2 pt-2 flex flex-wrap gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => openCreateCustomModal('page', 'root')}
+                      className="inline-flex items-center gap-2 rounded-xl border-2 border-dashed border-[#0D5B36] bg-emerald-50/50 hover:bg-emerald-50 px-4 py-2.5 text-xs font-extrabold text-[#0D5B36] transition cursor-pointer"
+                    >
+                      <Plus className="w-4 h-4" />
+                      <span>Add New Page to Menu</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openCreateCustomModal('subpage', 'about')}
+                      className="inline-flex items-center gap-2 rounded-xl border-2 border-dashed border-slate-400 bg-slate-50 hover:bg-slate-100 px-4 py-2.5 text-xs font-extrabold text-slate-800 transition cursor-pointer"
+                    >
+                      <Plus className="w-4 h-4" />
+                      <span>Add Subpage</span>
+                    </button>
+                  </div>
+                )}
               </div>
 
               <hr className="border-slate-300 my-8" />
@@ -784,8 +1056,11 @@ export const RygnWebApp: React.FC = () => {
             </div>
           </nav>
         ) : (
-          <div style={{ zoom: rygnFontSizeScale }} className="flex-1 flex flex-col w-full bg-white">
-            <main className="flex-1 w-full">
+          <div style={{ zoom: rygnFontSizeScale }} className="flex-1 flex flex-col w-full bg-white overflow-x-clip">
+            <main
+              key={`${currentView}-${transitionKey}`}
+              className={`flex-1 w-full ${pageTransition === 'slide-right' ? 'rygn-slide-in-right' : ''}`}
+            >
               {currentView === 'donate' ? (
                 /* DONATE NOW VIEW */
                 <div className="max-w-5xl mx-auto w-full">
@@ -801,12 +1076,13 @@ export const RygnWebApp: React.FC = () => {
                   />
 
                   {/* Mission Picture */}
-                  <div className="relative rounded-xl overflow-hidden h-[260px] sm:h-[360px] shadow-md bg-slate-200">
+                  <div className="relative rounded-xl overflow-hidden shadow-md bg-slate-100">
                     <EditableMedia
                       itemId="mission_story_image"
                       alt={missionTitle}
-                      wrapperClassName="w-full h-full"
-                      imgClassName="w-full h-full object-cover"
+                      allowVideo
+                      wrapperClassName="w-full"
+                      imgClassName="w-full h-auto max-h-[75vh] object-contain mx-auto block"
                     />
                   </div>
 
@@ -837,12 +1113,13 @@ export const RygnWebApp: React.FC = () => {
                   />
 
                   {/* Leadership Picture */}
-                  <div className="relative rounded-xl overflow-hidden h-[260px] sm:h-[360px] shadow-md bg-slate-200">
+                  <div className="relative rounded-xl overflow-hidden shadow-md bg-slate-100">
                     <EditableMedia
                       itemId="leadership_story_image"
                       alt={leadershipTitle}
-                      wrapperClassName="w-full h-full"
-                      imgClassName="w-full h-full object-cover"
+                      allowVideo
+                      wrapperClassName="w-full"
+                      imgClassName="w-full h-auto max-h-[75vh] object-contain mx-auto block"
                     />
                   </div>
 
@@ -853,6 +1130,9 @@ export const RygnWebApp: React.FC = () => {
                     className="text-[#3A3A3A] text-base sm:text-[17px] leading-[1.7] font-normal whitespace-pre-wrap"
                   />
                 </div>
+              ) : currentView === 'meet_our_board' ? (
+                /* MEET OUR BOARD VIEW */
+                <MeetOurBoardView onBack={() => setCurrentView('home')} />
               ) : currentView === 'membership' ? (
                 /* MEMBERSHIP VIEW */
                 <div className="max-w-4xl mx-auto w-full px-4 sm:px-6 lg:px-8 py-6 sm:py-10 space-y-6 bg-white text-slate-900">
@@ -873,12 +1153,13 @@ export const RygnWebApp: React.FC = () => {
                   />
 
                   {/* Membership Picture */}
-                  <div className="relative rounded-xl overflow-hidden h-[260px] sm:h-[360px] shadow-md bg-slate-200">
+                  <div className="relative rounded-xl overflow-hidden shadow-md bg-slate-100">
                     <EditableMedia
                       itemId="membership_story_image"
                       alt={membershipTitle}
-                      wrapperClassName="w-full h-full"
-                      imgClassName="w-full h-full object-cover"
+                      allowVideo
+                      wrapperClassName="w-full"
+                      imgClassName="w-full h-auto max-h-[75vh] object-contain mx-auto block"
                     />
                   </div>
 
@@ -890,16 +1171,179 @@ export const RygnWebApp: React.FC = () => {
                     />
                   </div>
                 </div>
+              ) : currentView === 'latest_news' ? (
+                /* LATEST NEWS VIEW */
+                <div className="max-w-5xl mx-auto w-full">
+                  <LatestNewsView focusArticle={latestNewsFocus} />
+                </div>
+              ) : currentView === 'media_press' ? (
+                /* MEDIA & PRESS VIEW */
+                <div className="max-w-5xl mx-auto w-full">
+                  <MediaPressView focusStatement={mediaPressFocus} />
+                </div>
+              ) : currentView === 'publications_reports' ? (
+                /* PUBLICATIONS & REPORTS VIEW */
+                <div className="max-w-5xl mx-auto w-full">
+                  <PublicationsReportsView />
+                </div>
+              ) : currentView === 'custom_page' &&
+                activeCustomPageId &&
+                customPages.find(p => p.pageDocId === activeCustomPageId) ? (
+                /* CUSTOM ADMIN-CREATED PAGE OR SUBPAGE VIEW */
+                (() => {
+                  const activeCustomPage = customPages.find(
+                    p => p.pageDocId === activeCustomPageId
+                  )!;
+                  const parentGroup = navGroups.find(
+                    g => g.key === activeCustomPage.parentKey
+                  );
+                  const parentCustom = customPages.find(
+                    p => p.pageDocId === activeCustomPage.parentKey
+                  );
+                  const parentLabel = parentGroup
+                    ? getEffectiveValue(parentGroup.labelItemId, useDraftPreview)
+                    : parentCustom?.title;
+                  const childSubpages = customPages.filter(
+                    p => p.kind === 'subpage' && p.parentKey === activeCustomPage.pageDocId
+                  );
+
+                  return (
+                    <CustomPageView
+                      page={activeCustomPage}
+                      childSubpages={childSubpages}
+                      parentLabel={parentLabel}
+                      editMode={useDraftPreview}
+                      onBack={() => {
+                        if (activeCustomPage.kind === 'subpage') {
+                          if (parentGroup) {
+                            navigateWithSlideRight(parentGroup.hubView);
+                            return;
+                          }
+                          if (parentCustom) {
+                            navigateToCustomPage(parentCustom.pageDocId);
+                            return;
+                          }
+                        }
+                        openMenuWithSlideLeft();
+                      }}
+                      onOpenSubpage={subId => navigateToCustomPage(subId)}
+                      onEditPage={page => openEditCustomModal(page)}
+                      onAddSubpage={parentId => openCreateCustomModal('subpage', parentId)}
+                      onDeletePage={async page => {
+                        await deleteCustomPage(page.pageDocId);
+                        showToast({
+                          type: 'success',
+                          title: `Deleted ${page.kind === 'page' ? 'page' : 'subpage'} "${page.title}".`,
+                        });
+                        if (page.kind === 'subpage' && parentGroup) {
+                          navigateWithSlideRight(parentGroup.hubView);
+                        } else if (page.kind === 'subpage' && parentCustom) {
+                          navigateToCustomPage(parentCustom.pageDocId);
+                        } else {
+                          openMenuWithSlideLeft();
+                        }
+                      }}
+                    />
+                  );
+                })()
+              ) : activeNavHubGroup ? (
+                /* SECTION DIRECTORY PAGE (About Us / Our work / News / Work with Us) */
+                <div className="max-w-4xl mx-auto w-full px-5 sm:px-8 py-8 sm:py-12 space-y-6 bg-white text-slate-900">
+                  <button
+                    type="button"
+                    onClick={openMenuWithSlideLeft}
+                    className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-600 hover:text-slate-950 transition cursor-pointer"
+                  >
+                    <ArrowLeft className="w-3.5 h-3.5" />
+                    <span>Back to Menu</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setHubDropdownOpen(prev => !prev)}
+                    aria-expanded={hubDropdownOpen}
+                    className="w-full flex items-center justify-between gap-4 py-1 text-left group cursor-pointer"
+                  >
+                    <EditableText
+                      itemId={activeNavHubGroup.labelItemId}
+                      as="h1"
+                      directTapEdits={false}
+                      className="text-[28px] sm:text-[36px] font-black text-slate-950 leading-[1.1] tracking-tight"
+                    />
+                    <span className="w-9 h-9 rounded-full bg-slate-100 group-hover:bg-[#FFD600] text-slate-950 flex items-center justify-center transition shrink-0">
+                      <ChevronDown
+                        className={`w-5 h-5 stroke-[2.5] transition-transform duration-200 ${
+                          hubDropdownOpen ? 'rotate-180' : ''
+                        }`}
+                      />
+                    </span>
+                  </button>
+
+                  {hubDropdownOpen && (
+                    <div className="border-l-[3px] border-[#FFD600] pl-4 sm:pl-5 space-y-3 py-1">
+                      {activeNavHubGroup.subItems.map(sub => (
+                        <button
+                          key={sub.itemId}
+                          type="button"
+                          onClick={() => navigateWithSlideRight(sub.view)}
+                          className="w-full flex items-center justify-between gap-3 rounded-xl border border-slate-200/90 bg-white hover:bg-[#FAFAF8] hover:border-slate-900 px-5 py-4 shadow-sm hover:shadow-md text-left transition-all cursor-pointer group"
+                        >
+                          <span className="text-[18px] sm:text-[19px] font-black text-slate-950 tracking-[-0.015em] leading-snug">
+                            <EditableText itemId={sub.itemId} directTapEdits={false} />
+                          </span>
+                          <span className="w-7 h-7 rounded-full bg-slate-100 group-hover:bg-[#FFD600] text-slate-800 group-hover:text-slate-950 flex items-center justify-center transition shrink-0">
+                            <ChevronRight className="w-4 h-4 stroke-[2.5] group-hover:translate-x-0.5 transition-transform" />
+                          </span>
+                        </button>
+                      ))}
+                      {customPages
+                        .filter(
+                          p => p.kind === 'subpage' && p.parentKey === activeNavHubGroup.key
+                        )
+                        .map(sub => (
+                          <button
+                            key={sub.pageDocId}
+                            type="button"
+                            onClick={() => navigateToCustomPage(sub.pageDocId)}
+                            className="w-full flex items-center justify-between gap-3 rounded-xl border border-slate-200/90 bg-white hover:bg-[#FAFAF8] hover:border-slate-900 px-5 py-4 shadow-sm hover:shadow-md text-left transition-all cursor-pointer group"
+                          >
+                            <span className="text-[18px] sm:text-[19px] font-black text-slate-950 tracking-[-0.015em] leading-snug">
+                              {sub.title}
+                            </span>
+                            <span className="w-7 h-7 rounded-full bg-slate-100 group-hover:bg-[#FFD600] text-slate-800 group-hover:text-slate-950 flex items-center justify-center transition shrink-0">
+                              <ChevronRight className="w-4 h-4 stroke-[2.5] group-hover:translate-x-0.5 transition-transform" />
+                            </span>
+                          </button>
+                        ))}
+                      {useDraftPreview && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            openCreateCustomModal('subpage', activeNavHubGroup.key)
+                          }
+                          className="w-full flex items-center justify-center gap-2 rounded-xl border-2 border-dashed border-[#0D5B36] bg-emerald-50/50 hover:bg-emerald-50 px-5 py-3.5 text-sm font-extrabold text-[#0D5B36] transition cursor-pointer"
+                        >
+                          <Plus className="w-4 h-4" />
+                          <span>
+                            Add Subpage to{' '}
+                            {getEffectiveValue(activeNavHubGroup.labelItemId, true)}
+                          </span>
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
               ) : (
                 /* MAIN HOME SCROLLING CONTENT */
                 <div className="max-w-5xl mx-auto w-full px-4 sm:px-6 lg:px-8 py-5 sm:py-8 space-y-6 sm:space-y-8">
                   {/* 3. HERO IMAGE */}
-                  <div className="relative rounded-xl overflow-hidden h-[240px] sm:h-[340px] md:h-[400px] shadow-md bg-slate-200">
+                  <div className="relative rounded-xl overflow-hidden shadow-md bg-slate-100">
                     <EditableMedia
                       itemId="home_hero_banner"
                       alt="Rohingya Young Generation Network Community"
-                      wrapperClassName="w-full h-full"
-                      imgClassName="w-full h-full object-cover"
+                      allowVideo
+                      wrapperClassName="w-full"
+                      imgClassName="w-full h-auto max-h-[75vh] object-contain mx-auto block"
                     />
                   </div>
 
@@ -1001,6 +1445,9 @@ export const RygnWebApp: React.FC = () => {
                     className="text-[#4A4A4A] text-sm sm:text-base leading-[1.7] whitespace-pre-wrap"
                   />
 
+                  {/* 6B. FEATURED NEWS & STORIES CAROUSEL */}
+                  <HorizonCarousel onOpenArticle={handleOpenHorizonSlide} />
+
                   {/* 7. POLICIES AND REPORTS SECTION */}
                   <div className="space-y-3 pt-2">
                     <EditableText
@@ -1050,6 +1497,40 @@ export const RygnWebApp: React.FC = () => {
                         )}
                       </div>
                     </div>
+                  </div>
+
+                  {/* 8. MEET OUR BOARD CALLOUT CARD */}
+                  <div className="pt-2 space-y-6">
+                    <hr className="border-slate-300" />
+
+                    <div className="bg-[#ECECEC] px-7 py-9 sm:px-10 sm:py-11 space-y-5">
+                      <div className="space-y-3">
+                        <EditableText
+                          itemId="home_board_title"
+                          as="h2"
+                          className="text-[26px] sm:text-[32px] font-black text-slate-950 leading-[1.15] tracking-tight"
+                        />
+                        <div className="w-16 h-1 bg-[#FFD600]" aria-hidden="true" />
+                      </div>
+
+                      <EditableText
+                        itemId="home_board_subtitle"
+                        as="p"
+                        className="text-[16px] sm:text-[18px] text-slate-800 leading-[1.55] font-normal max-w-md"
+                      />
+
+                      <div className="pt-1">
+                        <button
+                          type="button"
+                          onClick={() => navigateWithSlideRight('meet_our_board')}
+                          className="inline-flex items-center justify-center rounded-full bg-[#0F0F0F] hover:bg-slate-800 text-white font-extrabold text-sm sm:text-[15px] px-8 py-3.5 shadow-sm transition active:scale-95 cursor-pointer"
+                        >
+                          <EditableText itemId="home_board_btn_label" directTapEdits={false} />
+                        </button>
+                      </div>
+                    </div>
+
+                    <hr className="border-slate-300" />
                   </div>
                 </div>
               )}
@@ -1117,8 +1598,9 @@ export const RygnWebApp: React.FC = () => {
 
             <div className="space-y-4">
               <p className="text-xs text-slate-400 leading-relaxed">
-                Verify with an authorized administrator Google account to continue. Unauthorized accounts are
-                automatically returned to the public application.
+                Verify with an authorized or invited RYGN Google account to sign in with your
+                assigned role. Unauthorized accounts are automatically returned to the public
+                application.
               </p>
 
               {authError && <p className="text-xs text-rose-400 font-medium">{authError}</p>}
@@ -1136,12 +1618,136 @@ export const RygnWebApp: React.FC = () => {
         </div>
       )}
 
+      {/* Team Invitation Acceptance Modal (Only shown when ?invite= is opened or pending invite matches) */}
+      {inviteModalOpen && !isVerifiedAdmin && (
+        <div className="fixed inset-0 bg-slate-950/80 z-50 flex items-center justify-center p-4">
+          <div className="bg-slate-900 border border-slate-800 rounded-2xl max-w-sm w-full p-6 text-slate-100 space-y-4 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+              <div className="flex items-center gap-2">
+                <Lock className="w-4 h-4 text-[#FFD600]" />
+                <h3 className="font-bold text-base text-white">RYGN Team Invitation</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setInviteModalOpen(false);
+                  dismissPendingInvite();
+                  clearInviteIdFromUrl();
+                }}
+                className="text-xs text-slate-400 hover:text-white cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+
+            {pendingInvite ? (
+              <div className="space-y-4">
+                <div className="rounded-xl bg-slate-950/80 border border-slate-800 p-3.5 space-y-1.5 text-xs">
+                  <p className="text-slate-300">
+                    Invited account: <span className="font-bold text-white">{pendingInvite.email}</span>
+                  </p>
+                  <p className="text-slate-300">
+                    Assigned role:{' '}
+                    <span className="font-extrabold text-[#FFD600]">
+                      {TEAM_ROLE_MAP[pendingInvite.role].label}
+                    </span>
+                  </p>
+                  <p className="text-slate-400 leading-relaxed">
+                    {TEAM_ROLE_MAP[pendingInvite.role].shortDesc}
+                  </p>
+                  {pendingInvite.note && (
+                    <p className="text-slate-300 italic pt-1 border-t border-slate-800">
+                      &ldquo;{pendingInvite.note}&rdquo;
+                    </p>
+                  )}
+                </div>
+
+                {authError && <p className="text-xs text-rose-400 font-medium">{authError}</p>}
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={authLoading}
+                    onClick={() => {
+                      setInviteModalOpen(false);
+                      dismissPendingInvite();
+                      void signOutUser();
+                    }}
+                    className="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-200 cursor-pointer transition"
+                  >
+                    Decline
+                  </button>
+                  <button
+                    type="button"
+                    disabled={authLoading}
+                    onClick={() => {
+                      void acceptPendingInvite().then(granted => {
+                        if (granted) {
+                          setInviteModalOpen(false);
+                          setAdminDashboardOpen(true);
+                          showToast({
+                            type: 'success',
+                            title: `Joined RYGN as ${TEAM_ROLE_MAP[granted].label}`,
+                          });
+                        }
+                      });
+                    }}
+                    className="flex-1 py-2.5 rounded-xl bg-[#FFD600] hover:bg-amber-400 disabled:opacity-50 text-slate-950 text-xs font-extrabold cursor-pointer transition"
+                  >
+                    {authLoading ? 'Activating...' : 'Accept & Open Dashboard'}
+                  </button>
+                </div>
+              </div>
+            ) : !user ? (
+              <div className="space-y-4">
+                <p className="text-xs text-slate-300 leading-relaxed">
+                  You opened an RYGN team invitation link. Sign in with the invited Google account to
+                  verify your email and activate your assigned role.
+                </p>
+
+                {authError && <p className="text-xs text-rose-400 font-medium">{authError}</p>}
+
+                <button
+                  type="button"
+                  onClick={() => void signInWithGoogle()}
+                  disabled={authLoading}
+                  className="w-full py-2.5 rounded-xl bg-[#FFD600] hover:bg-amber-400 disabled:opacity-50 text-slate-950 text-xs font-extrabold transition cursor-pointer"
+                >
+                  {authLoading ? 'Signing in...' : 'Sign in with Google'}
+                </button>
+              </div>
+            ) : (
+              <div className="space-y-4">
+                <p className="text-xs text-rose-300 leading-relaxed">
+                  No pending invitation was found for <span className="font-bold">{user.email}</span>,
+                  or the invitation has already been revoked/used. Please sign in with the invited
+                  Google email address or contact your RYGN admin.
+                </p>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    void signOutUser().then(() => signInWithGoogle());
+                  }}
+                  disabled={authLoading}
+                  className="w-full py-2.5 rounded-xl bg-[#FFD600] hover:bg-amber-400 disabled:opacity-50 text-slate-950 text-xs font-extrabold transition cursor-pointer"
+                >
+                  Switch Google Account
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* Strictly Gated Admin Control Center */}
       {adminDashboardOpen && isVerifiedAdmin && (
         <AdminControlCenter
           onClose={() => setAdminDashboardOpen(false)}
           onOpenEditMode={(pageId: CmsPageId) => {
-            setEditMode(true);
+            if (canEditContent) {
+              setEditMode(true);
+            }
             setAdminDashboardOpen(false);
             if (pageId === 'navigation') {
               setShowNavMenu(true);
@@ -1157,6 +1763,52 @@ export const RygnWebApp: React.FC = () => {
             } else {
               setShowNavMenu(false);
               setCurrentView('home');
+            }
+          }}
+          onOpenCustomPage={pageDocId => {
+            if (canEditContent) {
+              setEditMode(true);
+            }
+            setAdminDashboardOpen(false);
+            navigateToCustomPage(pageDocId);
+          }}
+          onAddCustomPage={() => {
+            if (!canPublishContent) return;
+            setEditMode(true);
+            setAdminDashboardOpen(false);
+            openCreateCustomModal('page', 'root');
+          }}
+        />
+      )}
+
+      {/* Create / Edit Custom Page & Subpage Modal */}
+      {isVerifiedAdmin && canPublishContent && (
+        <CustomPageEditorModal
+          open={customModalState.open}
+          mode={customModalState.mode}
+          initialKind={customModalState.kind}
+          initialParentKey={customModalState.parentKey}
+          editingPage={customModalState.editingPage}
+          parentOptions={[
+            ...navGroups.map<CustomParentOption>(g => ({
+              key: g.key,
+              label: getEffectiveValue(g.labelItemId, useDraftPreview),
+            })),
+            ...customPages
+              .filter(p => p.kind === 'page' && p.pageDocId !== customModalState.editingPage?.pageDocId)
+              .map<CustomParentOption>(p => ({
+                key: p.pageDocId,
+                label: p.title,
+              })),
+          ]}
+          onClose={() => setCustomModalState(prev => ({ ...prev, open: false }))}
+          onSaved={saved => {
+            if (customModalState.mode === 'create') {
+              if (saved.kind === 'subpage' && saved.parentKey === 'news') {
+                navigateWithSlideRight('latest_news', saved.pageDocId);
+              } else {
+                navigateToCustomPage(saved.pageDocId);
+              }
             }
           }}
         />
