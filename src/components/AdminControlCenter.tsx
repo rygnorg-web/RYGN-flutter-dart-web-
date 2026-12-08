@@ -20,6 +20,7 @@ import {
   Settings,
   ShieldCheck,
   Sparkles,
+  Wallet,
 } from 'lucide-react';
 import {
   CMS_PAGES,
@@ -37,7 +38,13 @@ import {
   subscribeAnalyticsEvents,
 } from '../services/analytics';
 import { isVideoMediaUrl } from '../services/cloudinary';
+import {
+  DonationRecord,
+  fetchDonations,
+  subscribeDonations,
+} from '../services/donations';
 import { TEAM_ROLE_MAP } from '../services/teamInvites';
+import { AdminDonationsSection } from './AdminDonationsSection';
 import { AnalyticsDashboardSection } from './AnalyticsDashboardSection';
 import { AppSettingsTeamSection } from './AppSettingsTeamSection';
 import { BrandedImage, BrandedVideo } from './RygnMediaLoader';
@@ -49,7 +56,7 @@ interface AdminControlCenterProps {
   onAddCustomPage?: () => void;
 }
 
-type AdminTab = 'dashboard' | 'preview' | 'history' | 'settings';
+type AdminTab = 'dashboard' | 'donations' | 'preview' | 'history' | 'settings';
 
 interface BannerMessage {
   type: 'success' | 'error';
@@ -136,14 +143,23 @@ const AdminControlCenterPanel: React.FC<AdminControlCenterProps> = ({
 
   const canQueryAnalytics = Boolean(user?.emailVerified && user?.email === BOOTSTRAPPED_ADMIN_EMAIL);
 
+  // Real-time Firestore donations ledger state
+  const [donations, setDonations] = useState<DonationRecord[]>([]);
+  const [donationsLoading, setDonationsLoading] = useState(true);
+  const [donationsError, setDonationsError] = useState<string | null>(null);
+
   useEffect(() => {
     if (!canQueryAnalytics) {
       setAnalyticsLoading(false);
+      setDonationsLoading(false);
       return;
     }
     setAnalyticsLoading(true);
     setAnalyticsError(null);
-    const unsubscribe = subscribeAnalyticsEvents(
+    setDonationsLoading(true);
+    setDonationsError(null);
+
+    const unsubscribeAnalytics = subscribeAnalyticsEvents(
       events => {
         setAnalyticsEvents(events);
         setAnalyticsLoading(false);
@@ -154,8 +170,22 @@ const AdminControlCenterPanel: React.FC<AdminControlCenterProps> = ({
         setAnalyticsError(err.message);
       }
     );
+
+    const unsubscribeDonations = subscribeDonations(
+      records => {
+        setDonations(records);
+        setDonationsLoading(false);
+        setDonationsError(null);
+      },
+      err => {
+        setDonationsLoading(false);
+        setDonationsError(err.message);
+      }
+    );
+
     return () => {
-      unsubscribe();
+      unsubscribeAnalytics();
+      unsubscribeDonations();
     };
   }, [canQueryAnalytics]);
 
@@ -172,6 +202,25 @@ const AdminControlCenterPanel: React.FC<AdminControlCenterProps> = ({
       setAnalyticsLoading(false);
     }
   }, [canQueryAnalytics]);
+
+  const handleRefreshDonations = useCallback(async () => {
+    if (!canQueryAnalytics) return;
+    setDonationsLoading(true);
+    setDonationsError(null);
+    try {
+      const fresh = await fetchDonations();
+      setDonations(fresh);
+    } catch (err) {
+      setDonationsError(err instanceof Error ? err.message : 'Failed to refresh donations.');
+    } finally {
+      setDonationsLoading(false);
+    }
+  }, [canQueryAnalytics]);
+
+  const pendingDonationsCount = useMemo(
+    () => donations.filter(d => d.status === 'pending_verification').length,
+    [donations]
+  );
 
   const totalPendingDrafts = pendingDraftCount();
   const totalPublishedOverrides = Object.keys(publishedMap).length;
@@ -316,13 +365,14 @@ const AdminControlCenterPanel: React.FC<AdminControlCenterProps> = ({
               onClick={() => {
                 void refreshAdminData();
                 void handleRefreshAnalytics();
+                void handleRefreshDonations();
               }}
-              disabled={adminDataLoading || analyticsLoading}
+              disabled={adminDataLoading || analyticsLoading || donationsLoading}
               className="p-2 rounded-xl bg-white/10 hover:bg-white/15 border border-white/10 text-neutral-200 transition cursor-pointer"
-              title="Refresh analytics, drafts & history"
+              title="Refresh analytics, donations, drafts & history"
             >
               <RefreshCw
-                className={`w-4 h-4 ${adminDataLoading || analyticsLoading ? 'animate-spin text-[#FFD600]' : ''}`}
+                className={`w-4 h-4 ${adminDataLoading || analyticsLoading || donationsLoading ? 'animate-spin text-[#FFD600]' : ''}`}
               />
             </button>
             <button
@@ -345,6 +395,7 @@ const AdminControlCenterPanel: React.FC<AdminControlCenterProps> = ({
         <div className="max-w-7xl mx-auto flex items-center gap-2 overflow-x-auto">
           {[
             { id: 'dashboard' as const, label: 'Dashboard', icon: LayoutDashboard, badge: totalPendingDrafts },
+            { id: 'donations' as const, label: 'Donations', icon: Wallet, badge: pendingDonationsCount },
             { id: 'preview' as const, label: 'Content Preview', icon: Eye },
             { id: 'history' as const, label: 'Change History', icon: History, badge: history.length },
             { id: 'settings' as const, label: 'App Settings', icon: Settings },
@@ -1020,6 +1071,18 @@ const AdminControlCenterPanel: React.FC<AdminControlCenterProps> = ({
                 </div>
               )}
             </div>
+          )}
+
+          {/* TAB 2: DONATIONS & PAYMENT GATEWAYS */}
+          {activeTab === 'donations' && (
+            <AdminDonationsSection
+              donations={donations}
+              loading={donationsLoading}
+              error={donationsError}
+              canQueryLedger={canQueryAnalytics}
+              onRefresh={() => void handleRefreshDonations()}
+              onBanner={setGlobalBanner}
+            />
           )}
 
           {/* TAB 4: APP SETTINGS & TEAM INVITES */}

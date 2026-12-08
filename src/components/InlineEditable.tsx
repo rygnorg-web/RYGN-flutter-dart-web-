@@ -294,17 +294,24 @@ export const EditableMedia: React.FC<EditableMediaProps> = ({
       </label>
 
       {!compactBadge && (
-        <button
-          type="button"
+        <span
+          role="button"
+          tabIndex={0}
           onClick={e => {
             e.stopPropagation();
             openInlineEdit(itemId);
           }}
+          onKeyDown={e => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.stopPropagation();
+              openInlineEdit(itemId);
+            }
+          }}
           title="Open URL, gallery, or draft options"
-          className="absolute bottom-2 right-2 z-20 px-2 py-1 rounded-md bg-slate-950/80 hover:bg-slate-950 text-white text-[10px] font-bold shadow"
+          className="absolute bottom-2 right-2 z-20 px-2 py-1 rounded-md bg-slate-950/80 hover:bg-slate-950 text-white text-[10px] font-bold shadow cursor-pointer"
         >
           {supportsVideo ? 'Gallery / Video / URL' : 'URL / Draft'}
-        </button>
+        </span>
       )}
     </div>
   );

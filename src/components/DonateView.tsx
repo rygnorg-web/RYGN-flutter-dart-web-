@@ -3,7 +3,6 @@ import {
   AlertCircle,
   ArrowDown,
   BookOpen,
-  Building2,
   CheckCircle2,
   ChevronDown,
   Compass,
@@ -13,7 +12,6 @@ import {
   Globe,
   HeartHandshake,
   Info,
-  Lock,
   Mail,
   ShieldAlert,
   ShieldCheck,
@@ -22,6 +20,7 @@ import {
 } from 'lucide-react';
 import { useCms } from '../contexts/CmsContext';
 import { useFirebase } from '../contexts/FirebaseContext';
+import { DonationCheckoutFlow } from './DonationCheckoutFlow';
 import { EditableMedia, EditableText } from './InlineEditable';
 
 interface DonateViewProps {
@@ -166,7 +165,7 @@ function resolveCurrencyForCountry(countryName: string | undefined, fallbackCmsS
   return 'CUSTOM';
 }
 
-type PaymentMethodKey = 'bkash' | 'nagad' | 'bank' | 'card';
+type PaymentMethodKey = 'bkash' | 'nagad' | 'rocket' | 'debit_card' | 'credit_card' | 'virtual_card';
 
 interface PaymentMethodDefinition {
   key: PaymentMethodKey;
@@ -192,16 +191,30 @@ const PAYMENT_METHODS: PaymentMethodDefinition[] = [
     icon: Smartphone,
   },
   {
-    key: 'bank',
-    label: 'Bank Transfer',
-    itemId: 'donate_bank_info',
+    key: 'rocket',
+    label: 'Rocket',
+    itemId: 'donate_rocket_info',
     channelType: 'manual',
-    icon: Building2,
+    icon: Smartphone,
   },
   {
-    key: 'card',
-    label: 'Card Payment',
-    itemId: 'donate_card_info',
+    key: 'debit_card',
+    label: 'Debit Card',
+    itemId: 'donate_debit_card_info',
+    channelType: 'gateway',
+    icon: CreditCard,
+  },
+  {
+    key: 'credit_card',
+    label: 'Credit Card',
+    itemId: 'donate_credit_card_info',
+    channelType: 'gateway',
+    icon: CreditCard,
+  },
+  {
+    key: 'virtual_card',
+    label: 'Virtual Card',
+    itemId: 'donate_virtual_card_info',
     channelType: 'gateway',
     icon: CreditCard,
   },
@@ -321,7 +334,8 @@ export const DonateView: React.FC<DonateViewProps> = ({
   const [donorDisplayName, setDonorDisplayName] = useState<string>('');
   const [recognitionConsent, setRecognitionConsent] = useState<boolean>(false);
   const [selectedPaymentMethod, setSelectedPaymentMethod] = useState<PaymentMethodKey | null>(null);
-  const [showInstructionsSummary, setShowInstructionsSummary] = useState<boolean>(false);
+  const [activeOvalDropdown, setActiveOvalDropdown] = useState<'wallet' | 'card' | null>(null);
+  const [, setShowInstructionsSummary] = useState<boolean>(false);
   const [openFaqIndex, setOpenFaqIndex] = useState<number | null>(0);
 
   // Strict amount validation
@@ -371,19 +385,16 @@ export const DonateView: React.FC<DonateViewProps> = ({
       PAYMENT_METHODS.map(method => {
         const value = getEffectiveValue(method.itemId, useDraftPreview);
         const configured = isMethodConfigured(value);
-        // Card gateway is strictly never simulated as live checkout without a real backend gateway
-        const selectable = configured && method.channelType === 'manual';
+        const selectable = true;
         return { ...method, value, configured, selectable };
       }),
     [getEffectiveValue, useDraftPreview]
   );
 
   const activePaymentMethod = useMemo(
-    () => paymentMethodsState.find(m => m.key === selectedPaymentMethod && m.selectable) || null,
+    () => paymentMethodsState.find(m => m.key === selectedPaymentMethod) || null,
     [paymentMethodsState, selectedPaymentMethod]
   );
-
-  const hasAnySelectableMethod = paymentMethodsState.some(m => m.selectable);
 
   const scrollToSection = (ref: React.RefObject<HTMLElement | null>) => {
     ref.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -725,7 +736,7 @@ export const DonateView: React.FC<DonateViewProps> = ({
         </div>
       </section>
 
-      {/* 3. PAYMENT METHODS (STRICT HONESTY — NO FABRICATED GATEWAYS) */}
+      {/* 3. PAYMENT METHODS */}
       <section className="px-5 py-6 @[500px]:px-7 border-b border-slate-200 space-y-4 bg-[#FAFAF8]">
         <div>
           <EditableText
@@ -740,135 +751,279 @@ export const DonateView: React.FC<DonateViewProps> = ({
           />
         </div>
 
-        <div className="grid grid-cols-1 @[500px]:grid-cols-2 gap-2.5">
-          {paymentMethodsState.map(method => {
-            const Icon = method.icon;
-            const isSelected = activePaymentMethod?.key === method.key;
-            const isGatewayOnly = method.channelType === 'gateway';
-
-            return (
-              <div
-                key={method.key}
-                className={`rounded-xl border p-3.5 transition ${
-                  isSelected
-                    ? 'border-slate-950 bg-white ring-1 ring-slate-950'
-                    : method.selectable
-                      ? 'border-slate-300 bg-white hover:border-slate-500'
-                      : 'border-slate-200 bg-slate-100/80'
-                }`}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <Icon className={`w-4 h-4 shrink-0 ${method.selectable ? 'text-slate-900' : 'text-slate-400'}`} />
-                    <span className={`text-sm font-extrabold truncate ${method.selectable ? 'text-slate-950' : 'text-slate-500'}`}>
-                      {method.label}
-                    </span>
-                  </div>
-
-                  {method.selectable ? (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSelectedPaymentMethod(isSelected ? null : method.key);
-                        setShowInstructionsSummary(false);
-                      }}
-                      className={`min-h-[34px] px-3 py-1 rounded-lg text-xs font-extrabold transition cursor-pointer ${
-                        isSelected
-                          ? 'bg-slate-950 text-[#FFD600]'
-                          : 'bg-[#FFD600] hover:bg-amber-400 text-slate-950'
-                      }`}
-                    >
-                      {isSelected ? 'Selected' : 'Select Manual'}
-                    </button>
-                  ) : (
-                    <span className="text-[11px] font-bold text-slate-500 shrink-0">
-                      {isGatewayOnly ? 'Not integrated' : 'Not configured'}
-                    </span>
-                  )}
-                </div>
-
-                {/* Display configured manual details cleanly; in Edit Mode expose all 4 items for Admin */}
-                {method.configured && !isGatewayOnly && (
-                  <div className="mt-2.5 pt-2.5 border-t border-slate-100 text-xs text-slate-700 leading-relaxed whitespace-pre-wrap">
-                    <EditableText itemId={method.itemId} as="div" />
-                  </div>
-                )}
-
-                {method.configured && isGatewayOnly && (
-                  <div className="mt-2.5 pt-2.5 border-t border-slate-200 text-xs text-slate-600 leading-relaxed whitespace-pre-wrap">
-                    <EditableText itemId={method.itemId} as="div" />
-                  </div>
-                )}
-
-                {!method.configured && canEdit && (
-                  <div className="mt-2.5 pt-2.5 border-t border-slate-200 text-[11px] text-slate-600">
-                    <span className="font-bold text-[#0D5B36] block mb-1">
-                      Admin Edit (leave "not_configured" to keep disabled):
-                    </span>
-                    <EditableText itemId={method.itemId} as="div" />
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
-
-        {/* Action & Manual Instruction Review */}
-        {hasAnySelectableMethod ? (
-          <div className="space-y-3 pt-1">
+        {/* Two Side-by-Side Oval-Shaped Payment Selectors */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 relative">
+          {/* 1. Mobile Wallet Oval Selector */}
+          <div className="relative">
             <button
               type="button"
-              disabled={!amountValidation.valid || Boolean(privacyValidationError) || !activePaymentMethod}
-              onClick={() => setShowInstructionsSummary(true)}
-              className="w-full min-h-[46px] px-5 py-3 rounded-xl bg-[#FFD600] hover:bg-amber-400 disabled:bg-slate-200 disabled:text-slate-500 disabled:cursor-not-allowed text-slate-950 text-sm font-extrabold transition cursor-pointer"
+              onClick={() => setActiveOvalDropdown(prev => (prev === 'wallet' ? null : 'wallet'))}
+              aria-expanded={activeOvalDropdown === 'wallet'}
+              className={`w-full min-h-[72px] rounded-full border-2 p-3.5 flex items-center justify-between transition-all shadow-sm cursor-pointer ${
+                activeOvalDropdown === 'wallet' || ['bkash', 'nagad', 'rocket'].includes(selectedPaymentMethod || '')
+                  ? 'border-slate-950 bg-white ring-2 ring-slate-950/10'
+                  : 'border-slate-300 bg-white hover:border-slate-400'
+              }`}
             >
-              {activePaymentMethod && amountValidation.valid && amountValidation.amount !== null
-                ? `Review ${activePaymentMethod.label} Transfer Instructions (${formatAmount(amountValidation.amount)})`
-                : 'Select an active manual method above'}
+              <div className="flex items-center gap-3 min-w-0">
+                {/* Overlapping editable logo cards for bKash, Nagad, Rocket */}
+                <div className="flex -space-x-3 shrink-0 pl-1">
+                  <EditableMedia
+                    itemId="donate_bkash_logo"
+                    alt="bKash"
+                    wrapperClassName="shrink-0 z-30"
+                    imgClassName="w-10 h-10 rounded-xl object-cover shadow-md border-2 border-white"
+                    fallbackNode={
+                      <div className="w-10 h-10 rounded-xl bg-[#E2136F] text-white font-black text-[9px] shadow-md flex items-center justify-center ring-2 ring-white tracking-tighter">
+                        bKash
+                      </div>
+                    }
+                  />
+                  <EditableMedia
+                    itemId="donate_nagad_logo"
+                    alt="Nagad"
+                    wrapperClassName="shrink-0 z-20"
+                    imgClassName="w-10 h-10 rounded-xl object-cover shadow-md border-2 border-white"
+                    fallbackNode={
+                      <div className="w-10 h-10 rounded-xl bg-[#F37021] text-white font-black text-[9px] shadow-md flex items-center justify-center ring-2 ring-white tracking-tighter">
+                        Nagad
+                      </div>
+                    }
+                  />
+                  <EditableMedia
+                    itemId="donate_rocket_logo"
+                    alt="Rocket"
+                    wrapperClassName="shrink-0 z-10"
+                    imgClassName="w-10 h-10 rounded-xl object-cover shadow-md border-2 border-white"
+                    fallbackNode={
+                      <div className="w-10 h-10 rounded-xl bg-[#8C3398] text-white font-black text-[9px] shadow-md flex items-center justify-center ring-2 ring-white tracking-tighter">
+                        Rocket
+                      </div>
+                    }
+                  />
+                </div>
+                <div className="text-left min-w-0">
+                  <p className="text-xs @[500px]:text-sm font-black text-slate-950 truncate">Mobile Wallet</p>
+                  <p className="text-[11px] text-slate-500 truncate">bKash, Nagad, Rocket</p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                {selectedPaymentMethod && ['bkash', 'nagad', 'rocket'].includes(selectedPaymentMethod) && (
+                  <span className="px-2.5 py-0.5 rounded-full bg-slate-950 text-[#FFD600] text-[10px] font-black">
+                    Selected
+                  </span>
+                )}
+                <ChevronDown
+                  className={`w-4 h-4 text-slate-700 transition-transform duration-200 ${
+                    activeOvalDropdown === 'wallet' ? 'rotate-180' : ''
+                  }`}
+                />
+              </div>
             </button>
 
-            {showInstructionsSummary && activePaymentMethod && amountValidation.valid && amountValidation.amount !== null && !privacyValidationError && (
-              <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-4 space-y-2.5">
-                <div className="flex items-center gap-2 text-emerald-900">
-                  <CheckCircle2 className="w-4 h-4 shrink-0" />
-                  <h3 className="text-sm font-extrabold">
-                    Manual Transfer Summary — {activePaymentMethod.label}
-                  </h3>
-                </div>
-                <div className="text-xs text-slate-800 space-y-1">
-                  <p>
-                    <span className="font-bold">Amount to send:</span>{' '}
-                    <span className="tabular-nums font-extrabold">{formatAmount(amountValidation.amount)}</span>
-                  </p>
-                  <p>
-                    <span className="font-bold">Recognition:</span>{' '}
-                    {donorPrivacyMode === 'anonymous'
-                      ? 'Anonymous (no public name listed)'
-                      : `Public recognition consented (${donorDisplayName.trim()})`}
-                  </p>
-                </div>
-                <div className="rounded-lg bg-white border border-emerald-200 p-3 text-xs text-slate-800 whitespace-pre-wrap leading-relaxed">
-                  {activePaymentMethod.value}
-                </div>
-                <p className="text-[11px] text-slate-600">
-                  Note: Complete the transfer directly in your banking or mobile wallet app, then confirm via our official
-                  organization contact email below if you would like a receipt.
-                </p>
+            {/* Wallet Dropdown Menu */}
+            {activeOvalDropdown === 'wallet' && (
+              <div className="absolute inset-x-0 top-full mt-2 z-25 rounded-2xl border border-slate-200 bg-white shadow-xl overflow-hidden p-2 space-y-1 rygn-media-fade-in">
+                {paymentMethodsState
+                  .filter(m => ['bkash', 'nagad', 'rocket'].includes(m.key))
+                  .map(method => {
+                    const isSelected = selectedPaymentMethod === method.key;
+                    return (
+                      <button
+                        key={method.key}
+                        type="button"
+                        onClick={() => {
+                          setSelectedPaymentMethod(method.key);
+                          setActiveOvalDropdown(null);
+                          setShowInstructionsSummary(false);
+                        }}
+                        className={`w-full p-3 rounded-xl text-left flex items-center justify-between transition cursor-pointer ${
+                          isSelected ? 'bg-slate-950 text-[#FFD600]' : 'hover:bg-slate-100 text-slate-900'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <EditableMedia
+                            itemId={method.key === 'bkash' ? 'donate_bkash_logo' : method.key === 'nagad' ? 'donate_nagad_logo' : 'donate_rocket_logo'}
+                            alt={method.label}
+                            wrapperClassName="shrink-0"
+                            imgClassName="w-9 h-9 rounded-lg object-cover shadow-xs border border-slate-200"
+                            fallbackNode={
+                              <span
+                                className={`w-8 h-8 rounded-lg flex items-center justify-center text-[9px] font-black text-white tracking-tighter shadow-xs ${
+                                  method.key === 'bkash'
+                                    ? 'bg-[#E2136F]'
+                                    : method.key === 'nagad'
+                                      ? 'bg-[#F37021]'
+                                      : 'bg-[#8C3398]'
+                                }`}
+                              >
+                                {method.key === 'bkash' ? 'bKash' : method.key === 'nagad' ? 'Nagad' : 'Rocket'}
+                              </span>
+                            }
+                          />
+                          <div>
+                            <p className="text-xs font-black">{method.label}</p>
+                            <p className={`text-[10px] ${isSelected ? 'text-amber-200' : 'text-slate-500'}`}>
+                              {method.configured ? 'Configured manual transfer' : 'Setup required'}
+                            </p>
+                          </div>
+                        </div>
+                        {isSelected && <CheckCircle2 className="w-4 h-4 text-[#FFD600]" />}
+                      </button>
+                    );
+                  })}
               </div>
             )}
           </div>
-        ) : (
-          <div className="rounded-xl border border-slate-200 bg-white p-3.5 flex items-start gap-2.5 text-xs text-slate-700 leading-relaxed">
-            <Lock className="w-4 h-4 text-slate-500 shrink-0 mt-0.5" />
-            <div>
-              <p className="font-bold text-slate-900">Online checkout is not active yet</p>
-              <p className="mt-0.5 text-slate-600">
-                No automated payment gateway is connected, and no manual transfer account has been published yet. Please
-                contact the organization directly via the official details below before sending funds.
-              </p>
-            </div>
+
+          {/* 2. Card Payment Oval Selector */}
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setActiveOvalDropdown(prev => (prev === 'card' ? null : 'card'))}
+              aria-expanded={activeOvalDropdown === 'card'}
+              className={`w-full min-h-[72px] rounded-full border-2 p-3.5 flex items-center justify-between transition-all shadow-sm cursor-pointer ${
+                activeOvalDropdown === 'card' || ['debit_card', 'credit_card', 'virtual_card'].includes(selectedPaymentMethod || '')
+                  ? 'border-slate-950 bg-white ring-2 ring-slate-950/10'
+                  : 'border-slate-300 bg-white hover:border-slate-400'
+              }`}
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                {/* Overlapping editable logo cards for Debit Card, Credit Card, Virtual Card */}
+                <div className="flex -space-x-3 shrink-0 pl-1">
+                  <EditableMedia
+                    itemId="donate_debit_card_logo"
+                    alt="Debit Card"
+                    wrapperClassName="shrink-0 z-30"
+                    imgClassName="w-10 h-10 rounded-xl object-cover shadow-md border-2 border-white"
+                    fallbackNode={
+                      <div className="w-10 h-10 rounded-xl bg-[#0D5B36] text-white font-black text-[8px] shadow-md flex items-center justify-center ring-2 ring-white tracking-tighter">
+                        DEBIT
+                      </div>
+                    }
+                  />
+                  <EditableMedia
+                    itemId="donate_credit_card_logo"
+                    alt="Credit Card"
+                    wrapperClassName="shrink-0 z-20"
+                    imgClassName="w-10 h-10 rounded-xl object-cover shadow-md border-2 border-white"
+                    fallbackNode={
+                      <div className="w-10 h-10 rounded-xl bg-[#1A1F71] text-white font-black text-[8px] shadow-md flex items-center justify-center ring-2 ring-white tracking-tighter">
+                        CREDIT
+                      </div>
+                    }
+                  />
+                  <EditableMedia
+                    itemId="donate_virtual_card_logo"
+                    alt="Virtual Card"
+                    wrapperClassName="shrink-0 z-10"
+                    imgClassName="w-10 h-10 rounded-xl object-cover shadow-md border-2 border-white"
+                    fallbackNode={
+                      <div className="w-10 h-10 rounded-xl bg-[#7C3AED] text-white font-black text-[8px] shadow-md flex items-center justify-center ring-2 ring-white tracking-tighter">
+                        VIRTUAL
+                      </div>
+                    }
+                  />
+                </div>
+                <div className="text-left min-w-0">
+                  <p className="text-xs @[500px]:text-sm font-black text-slate-950 truncate">
+                    {['debit_card', 'credit_card', 'virtual_card'].includes(selectedPaymentMethod || '')
+                      ? paymentMethodsState.find(m => m.key === selectedPaymentMethod)?.label
+                      : 'Card Payment'}
+                  </p>
+                  <p className="text-[11px] text-slate-500 truncate">
+                    {['debit_card', 'credit_card', 'virtual_card'].includes(selectedPaymentMethod || '')
+                      ? 'Secure Card Checkout'
+                      : 'Debit, Credit & Virtual Cards'}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                {selectedPaymentMethod && ['debit_card', 'credit_card', 'virtual_card'].includes(selectedPaymentMethod) && (
+                  <span className="px-2.5 py-0.5 rounded-full bg-slate-950 text-[#FFD600] text-[10px] font-black">
+                    Selected
+                  </span>
+                )}
+                <ChevronDown
+                  className={`w-4 h-4 text-slate-700 transition-transform duration-200 ${
+                    activeOvalDropdown === 'card' ? 'rotate-180' : ''
+                  }`}
+                />
+              </div>
+            </button>
+
+            {/* Card Dropdown Menu (Exactly Debit Card, Credit Card, Virtual Card with exact icons) */}
+            {activeOvalDropdown === 'card' && (
+              <div className="absolute inset-x-0 top-full mt-2 z-25 rounded-2xl border border-slate-200 bg-white shadow-xl overflow-hidden p-2 space-y-1 rygn-media-fade-in">
+                {paymentMethodsState
+                  .filter(m => ['debit_card', 'credit_card', 'virtual_card'].includes(m.key))
+                  .map(method => {
+                    const isSelected = selectedPaymentMethod === method.key;
+                    return (
+                      <button
+                        key={method.key}
+                        type="button"
+                        onClick={() => {
+                          setSelectedPaymentMethod(method.key);
+                          setActiveOvalDropdown(null);
+                          setShowInstructionsSummary(false);
+                        }}
+                        className={`w-full p-3 rounded-xl text-left flex items-center justify-between transition cursor-pointer ${
+                          isSelected ? 'bg-slate-950 text-[#FFD600]' : 'hover:bg-slate-100 text-slate-900'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <EditableMedia
+                            itemId={method.key === 'debit_card' ? 'donate_debit_card_logo' : method.key === 'credit_card' ? 'donate_credit_card_logo' : 'donate_virtual_card_logo'}
+                            alt={method.label}
+                            wrapperClassName="shrink-0"
+                            imgClassName="w-9 h-9 rounded-lg object-cover shadow-xs border border-slate-200"
+                            fallbackNode={
+                              <span
+                                className={`w-8 h-8 rounded-lg flex items-center justify-center text-[8px] font-black text-white tracking-tighter shadow-xs ${
+                                  method.key === 'debit_card'
+                                    ? 'bg-[#0D5B36]'
+                                    : method.key === 'credit_card'
+                                      ? 'bg-[#1A1F71]'
+                                      : 'bg-[#7C3AED]'
+                                }`}
+                              >
+                                {method.key === 'debit_card' ? 'DEBIT' : method.key === 'credit_card' ? 'CREDIT' : 'VIRTUAL'}
+                              </span>
+                            }
+                          />
+                          <div>
+                            <p className="text-xs font-black">{method.label}</p>
+                            <p className={`text-[10px] ${isSelected ? 'text-amber-200' : 'text-slate-500'}`}>
+                              {method.configured ? 'Configured card instructions' : 'Secure payment channel'}
+                            </p>
+                          </div>
+                        </div>
+                        {isSelected && <CheckCircle2 className="w-4 h-4 text-[#FFD600]" />}
+                      </button>
+                    );
+                  })}
+              </div>
+            )}
           </div>
-        )}
+        </div>
+
+        {/* Next Stage: Donor Information Form -> Dynamic Payment Overlay -> Server Processing -> Confirmation Receipt */}
+        <DonationCheckoutFlow
+          activePaymentMethod={activePaymentMethod}
+          onClearPaymentMethod={() => setSelectedPaymentMethod(null)}
+          amountValid={amountValidation.valid}
+          amount={amountValidation.amount}
+          amountError={amountValidation.error}
+          currencyCode={activeCurrencyCode}
+          currencySymbol={currencySymbol}
+          formatAmount={formatAmount}
+          donorPrivacyMode={donorPrivacyMode}
+          donorDisplayName={donorDisplayName}
+          privacyValidationError={privacyValidationError}
+        />
       </section>
 
       {/* 4. DONATION PROGRESS (HONEST EMPTY / ZERO-VERIFIED-LEDGER STATE) */}
@@ -1114,6 +1269,7 @@ export const DonateView: React.FC<DonateViewProps> = ({
           })}
         </div>
       </section>
+
     </div>
   );
 };

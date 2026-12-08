@@ -396,6 +396,100 @@ service cloud.firestore {
         && data.createdAt == request.time;
     }
 
+    function isValidDonationRecord(data, expectedDonationId) {
+      return data.keys().hasAll([
+          'donationId',
+          'invoiceNumber',
+          'transactionReference',
+          'donorName',
+          'donorEmail',
+          'paymentMethod',
+          'channelMode',
+          'amount',
+          'currencyCode',
+          'currencySymbol',
+          'senderAccountMasked',
+          'trxId',
+          'status',
+          'privacyMode',
+          'publicDisplayName',
+          'adminNote',
+          'reviewedBy',
+          'reviewedByEmail',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'donationId',
+          'invoiceNumber',
+          'transactionReference',
+          'donorName',
+          'donorEmail',
+          'paymentMethod',
+          'channelMode',
+          'amount',
+          'currencyCode',
+          'currencySymbol',
+          'senderAccountMasked',
+          'trxId',
+          'status',
+          'privacyMode',
+          'publicDisplayName',
+          'adminNote',
+          'reviewedBy',
+          'reviewedByEmail',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.donationId)
+        && data.donationId.size() >= 4
+        && data.donationId == expectedDonationId
+        && data.invoiceNumber is string
+        && data.invoiceNumber.size() >= 6
+        && data.invoiceNumber.size() <= 48
+        && data.invoiceNumber.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.transactionReference is string
+        && data.transactionReference.size() >= 2
+        && data.transactionReference.size() <= 128
+        && data.donorName is string
+        && data.donorName.size() >= 2
+        && data.donorName.size() <= 120
+        && data.donorEmail is string
+        && data.donorEmail.size() >= 5
+        && data.donorEmail.size() <= 254
+        && data.donorEmail.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$')
+        && data.paymentMethod in ['bkash', 'nagad', 'rocket', 'debit_card', 'credit_card', 'virtual_card']
+        && data.channelMode in ['gateway', 'manual']
+        && data.amount is number
+        && data.amount > 0
+        && data.amount <= 100000000
+        && data.currencyCode is string
+        && data.currencyCode.size() >= 2
+        && data.currencyCode.size() <= 8
+        && data.currencySymbol is string
+        && data.currencySymbol.size() >= 1
+        && data.currencySymbol.size() <= 8
+        && data.senderAccountMasked is string
+        && data.senderAccountMasked.size() >= 2
+        && data.senderAccountMasked.size() <= 40
+        && data.trxId is string
+        && data.trxId.size() <= 64
+        && (data.channelMode != 'manual' || data.trxId.size() >= 4)
+        && data.status in ['pending_verification', 'successful', 'failed', 'cancelled']
+        && data.privacyMode in ['anonymous', 'public']
+        && data.publicDisplayName is string
+        && data.publicDisplayName.size() <= 80
+        && data.adminNote is string
+        && data.adminNote.size() <= 240
+        && data.reviewedBy is string
+        && data.reviewedBy.size() <= 128
+        && (data.reviewedBy == '' || isValidId(data.reviewedBy))
+        && data.reviewedByEmail is string
+        && data.reviewedByEmail.size() <= 254
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // =========================================================================
     // Collection: /cms_published/{itemId} (Public reads; editor/admin writes)
     // =========================================================================
@@ -682,6 +776,49 @@ service cloud.firestore {
       allow delete: if isVerified()
         && isValidId(inviteId)
         && isFullAdmin();
+    }
+
+    // =========================================================================
+    // Collection: /donations/{donationId} (Donor submissions & admin review)
+    // =========================================================================
+    match /donations/{donationId} {
+      allow get: if isValidId(donationId) && isTeamMember();
+      allow list: if isVerified() && isBootstrappedAdmin();
+
+      allow create: if isValidId(donationId)
+        && isValidDonationRecord(incoming(), donationId)
+        && incoming().status == 'pending_verification'
+        && incoming().adminNote == ''
+        && incoming().reviewedBy == ''
+        && incoming().reviewedByEmail == ''
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerified()
+        && isValidId(donationId)
+        && isValidDonationRecord(incoming(), donationId)
+        && incoming().donationId == existing().donationId
+        && incoming().invoiceNumber == existing().invoiceNumber
+        && incoming().transactionReference == existing().transactionReference
+        && incoming().donorName == existing().donorName
+        && incoming().donorEmail == existing().donorEmail
+        && incoming().paymentMethod == existing().paymentMethod
+        && incoming().channelMode == existing().channelMode
+        && incoming().amount == existing().amount
+        && incoming().currencyCode == existing().currencyCode
+        && incoming().currencySymbol == existing().currencySymbol
+        && incoming().senderAccountMasked == existing().senderAccountMasked
+        && incoming().trxId == existing().trxId
+        && incoming().privacyMode == existing().privacyMode
+        && incoming().publicDisplayName == existing().publicDisplayName
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().reviewedBy == request.auth.uid
+        && incoming().reviewedByEmail == request.auth.token.email
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminNote', 'reviewedBy', 'reviewedByEmail', 'updatedAt'])
+        && isFullAdmin();
+
+      allow delete: if false;
     }
   }
 }

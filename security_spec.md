@@ -44,4 +44,9 @@
    - `get` and `list` use zero `get()`/`exists()` inside `list`, restricting access to full admins / bootstrapped admin, the inviter (`invitedBy == request.auth.uid`), or the verified recipient (`email == request.auth.token.email.lower()`).
    - Recipient acceptance atomically transitions `status` from `'pending'` to `'accepted'` only when `/admins/$(request.auth.uid)` is simultaneously created in the same batch (`existsAfter`/`getAfter`).
 
+10. **Mobile Banking & Card Donation Ledger (`/donations/{donationId}`)**
+   - Contains donor PII (`donorName`, `donorEmail`, `senderAccountMasked`); public `get` and `list` are strictly denied. `get` requires verified team membership; `list` is restricted to the verified bootstrapped admin with zero `get()`/`exists()` calls.
+   - Public donors may only `create` records with `status == 'pending_verification'`, strict `hasOnly` field validation, `amount > 0 && amount <= 100000000`, valid email/phone/TrxID bounds, empty review fields, and `createdAt == updatedAt == request.time`. Public clients can never self-approve `status == 'successful'`.
+   - Only verified full admins (`isFullAdmin()`) may `update` `status`, `adminNote`, `reviewedBy`, `reviewedByEmail`, and `updatedAt` to approve or reject pending donations; `delete` is permanently denied (`if false`) for audit integrity.
+   - PINs, OTPs, CVVs, and raw card numbers are never accepted or stored anywhere in the schema.
 

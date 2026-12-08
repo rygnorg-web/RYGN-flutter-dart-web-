@@ -583,6 +583,130 @@
         }
       },
       "required": ["assetDocId", "publicId", "secureUrl", "resourceType", "assetFolder", "format", "width", "height", "bytes", "originalFilename", "targetType", "targetId", "uploadedBy", "uploadedByEmail", "createdAt"]
+    },
+    "DonationRecord": {
+      "title": "DonationRecord",
+      "description": "Mobile banking or card donation submission and verification record (never stores PIN, OTP, CVV, or card numbers).",
+      "type": "object",
+      "properties": {
+        "donationId": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "invoiceNumber": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 48,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "transactionReference": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 128
+        },
+        "donorName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "donorEmail": {
+          "type": "string",
+          "format": "email",
+          "minLength": 5,
+          "maxLength": 254
+        },
+        "paymentMethod": {
+          "type": "string",
+          "enum": ["bkash", "nagad", "rocket", "debit_card", "credit_card", "virtual_card"]
+        },
+        "channelMode": {
+          "type": "string",
+          "enum": ["gateway", "manual"]
+        },
+        "amount": {
+          "type": "number"
+        },
+        "currencyCode": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 8
+        },
+        "currencySymbol": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8
+        },
+        "senderAccountMasked": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 40
+        },
+        "trxId": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 64
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending_verification", "successful", "failed", "cancelled"]
+        },
+        "privacyMode": {
+          "type": "string",
+          "enum": ["anonymous", "public"]
+        },
+        "publicDisplayName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 80
+        },
+        "adminNote": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 240
+        },
+        "reviewedBy": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 128
+        },
+        "reviewedByEmail": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 254
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "donationId",
+        "invoiceNumber",
+        "transactionReference",
+        "donorName",
+        "donorEmail",
+        "paymentMethod",
+        "channelMode",
+        "amount",
+        "currencyCode",
+        "currencySymbol",
+        "senderAccountMasked",
+        "trxId",
+        "status",
+        "privacyMode",
+        "publicDisplayName",
+        "adminNote",
+        "reviewedBy",
+        "reviewedByEmail",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -651,6 +775,12 @@
         "$ref": "#/entities/MemberInvite"
       },
       "description": "Role-scoped invitations for Admin, Editor, Contributor, or Viewer access."
+    },
+    "/donations/{donationId}": {
+      "schema": {
+        "$ref": "#/entities/DonationRecord"
+      },
+      "description": "Donor submissions and verification records. Validated create (pending_verification only); admin-only read and status review."
     }
   }
 }

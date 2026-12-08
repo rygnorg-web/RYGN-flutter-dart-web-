@@ -62,6 +62,7 @@ export const PrivacyPreferenceOverlay: React.FC = () => {
     readStoredConsent()
   );
   const [isOpen, setIsOpen] = useState<boolean>(() => readStoredConsent() === null);
+  const [isClosing, setIsClosing] = useState<boolean>(false);
   const [statistics, setStatistics] = useState<boolean>(() => savedConsent?.statistics ?? false);
   const [marketing, setMarketing] = useState<boolean>(() => savedConsent?.marketing ?? false);
   const [viewMode, setViewMode] = useState<'main' | 'details' | 'policy'>('main');
@@ -70,13 +71,23 @@ export const PrivacyPreferenceOverlay: React.FC = () => {
     if (!isOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && savedConsent !== null) {
-        setIsOpen(false);
-        setViewMode('main');
+        triggerClose();
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, savedConsent]);
+  }, [isOpen, savedConsent, isClosing]);
+
+  const triggerClose = (afterClosed?: () => void) => {
+    if (isClosing) return;
+    setIsClosing(true);
+    window.setTimeout(() => {
+      setIsOpen(false);
+      setIsClosing(false);
+      setViewMode('main');
+      afterClosed?.();
+    }, 210);
+  };
 
   const persistChoice = (nextStats: boolean, nextMarketing: boolean) => {
     const nextState: PrivacyConsentState = {
@@ -89,8 +100,7 @@ export const PrivacyPreferenceOverlay: React.FC = () => {
     setSavedConsent(nextState);
     setStatistics(nextStats);
     setMarketing(nextMarketing);
-    setIsOpen(false);
-    setViewMode('main');
+    triggerClose();
   };
 
   const handleAcceptAll = () => {
@@ -107,8 +117,7 @@ export const PrivacyPreferenceOverlay: React.FC = () => {
 
   const handleClose = () => {
     if (savedConsent !== null) {
-      setIsOpen(false);
-      setViewMode('main');
+      triggerClose();
       return;
     }
     persistChoice(false, false);
@@ -121,6 +130,7 @@ export const PrivacyPreferenceOverlay: React.FC = () => {
       setMarketing(latest.marketing);
     }
     setViewMode('main');
+    setIsClosing(false);
     setIsOpen(true);
   };
 
@@ -145,9 +155,15 @@ export const PrivacyPreferenceOverlay: React.FC = () => {
           role="dialog"
           aria-modal="true"
           aria-labelledby="privacy-preference-title"
-          className="fixed inset-0 z-[45] bg-black/55 backdrop-blur-[1px] flex items-center justify-center p-4 overflow-y-auto"
+          className={`fixed inset-0 z-[45] bg-black/55 backdrop-blur-[1px] flex items-center justify-center p-4 overflow-y-auto transition-opacity duration-200 ${
+            isClosing ? 'opacity-0' : 'opacity-100'
+          }`}
         >
-          <div className="relative bg-white text-slate-950 rounded-xl shadow-2xl max-w-[440px] w-full p-6 sm:p-7 border border-slate-200/80 my-auto max-h-[92vh] overflow-y-auto">
+          <div
+            className={`relative bg-white text-slate-950 rounded-xl shadow-2xl max-w-[440px] w-full p-6 sm:p-7 border border-slate-200/80 my-auto max-h-[92vh] overflow-y-auto ${
+              isClosing ? 'rygn-modal-out' : 'rygn-modal-in'
+            }`}
+          >
             {/* Close Button */}
             <button
               type="button"
