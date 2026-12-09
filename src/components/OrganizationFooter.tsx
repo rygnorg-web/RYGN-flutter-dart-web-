@@ -8,10 +8,18 @@ import { EditableMedia, EditableText } from './InlineEditable';
 export type FooterViewTarget =
   | 'home'
   | 'donate'
+  | 'about_us'
+  | 'our_work'
+  | 'work_with_us'
   | 'youth_education'
   | 'humanitarian_relief'
   | 'mission'
-  | 'leadership';
+  | 'leadership'
+  | 'latest_news'
+  | 'publications_reports'
+  | 'privacy_policy'
+  | 'transparency'
+  | 'imprint';
 
 interface OrganizationFooterProps {
   onNavigate?: (view: FooterViewTarget) => void;
@@ -261,7 +269,7 @@ export const OrganizationFooter: React.FC<OrganizationFooterProps> = ({ onNaviga
               <li>
                 <button
                   type="button"
-                  onClick={() => handleNav('home')}
+                  onClick={() => handleNav('about_us')}
                   className="group inline-flex items-center gap-1 hover:text-white transition text-left cursor-pointer"
                 >
                   <ArrowRight className="w-3 h-3 text-[#FFD600] opacity-70 group-hover:translate-x-0.5 group-hover:opacity-100 transition shrink-0" />
@@ -320,7 +328,7 @@ export const OrganizationFooter: React.FC<OrganizationFooterProps> = ({ onNaviga
               <li>
                 <button
                   type="button"
-                  onClick={() => handleNav('home')}
+                  onClick={() => handleNav('our_work')}
                   className="group inline-flex items-center gap-1 hover:text-white transition text-left cursor-pointer"
                 >
                   <ArrowRight className="w-3 h-3 text-[#FFD600] opacity-70 group-hover:translate-x-0.5 group-hover:opacity-100 transition shrink-0" />
@@ -339,7 +347,7 @@ export const OrganizationFooter: React.FC<OrganizationFooterProps> = ({ onNaviga
               <li>
                 <button
                   type="button"
-                  onClick={() => handleNav('home')}
+                  onClick={() => handleNav('latest_news')}
                   className="group inline-flex items-center gap-1 hover:text-white transition text-left cursor-pointer"
                 >
                   <ArrowRight className="w-3 h-3 text-[#FFD600] opacity-70 group-hover:translate-x-0.5 group-hover:opacity-100 transition shrink-0" />
@@ -349,7 +357,7 @@ export const OrganizationFooter: React.FC<OrganizationFooterProps> = ({ onNaviga
               <li>
                 <button
                   type="button"
-                  onClick={() => handleNav('home')}
+                  onClick={() => handleNav('publications_reports')}
                   className="group inline-flex items-center gap-1 hover:text-white transition text-left cursor-pointer"
                 >
                   <ArrowRight className="w-3 h-3 text-[#FFD600] opacity-70 group-hover:translate-x-0.5 group-hover:opacity-100 transition shrink-0" />
@@ -368,7 +376,7 @@ export const OrganizationFooter: React.FC<OrganizationFooterProps> = ({ onNaviga
               <li>
                 <button
                   type="button"
-                  onClick={() => handleNav('home')}
+                  onClick={() => handleNav('work_with_us')}
                   className="group inline-flex items-center gap-1 hover:text-white transition text-left cursor-pointer"
                 >
                   <ArrowRight className="w-3 h-3 text-[#FFD600] opacity-70 group-hover:translate-x-0.5 group-hover:opacity-100 transition shrink-0" />
@@ -442,7 +450,7 @@ export const OrganizationFooter: React.FC<OrganizationFooterProps> = ({ onNaviga
           <div className="flex items-center gap-4 flex-wrap justify-center font-semibold">
             <button
               type="button"
-              onClick={() => handleNav('home')}
+              onClick={() => handleNav('privacy_policy')}
               className="hover:text-[#FFD600] transition cursor-pointer"
             >
               <EditableText itemId="nav_link_transparency" directTapEdits={false} darkSurface />
@@ -450,7 +458,7 @@ export const OrganizationFooter: React.FC<OrganizationFooterProps> = ({ onNaviga
             <span className="text-sky-400/40" aria-hidden="true">•</span>
             <button
               type="button"
-              onClick={() => handleNav('home')}
+              onClick={() => handleNav('transparency')}
               className="hover:text-[#FFD600] transition cursor-pointer"
             >
               <EditableText itemId="nav_link_imprint" directTapEdits={false} darkSurface />

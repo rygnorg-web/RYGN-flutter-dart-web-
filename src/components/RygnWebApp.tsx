@@ -58,6 +58,7 @@ import {
 } from '../services/teamInvites';
 import { HorizonCarousel, HorizonSlide } from './HorizonCarousel';
 import { MeetOurBoardView } from './MeetOurBoardView';
+import { StaticEditorialPageView } from './StaticEditorialPageView';
 
 export const RygnWebApp: React.FC = () => {
   const {
@@ -93,12 +94,20 @@ export const RygnWebApp: React.FC = () => {
     | 'donate'
     | 'mission'
     | 'leadership'
+    | 'org_governance'
+    | 'our_approach'
     | 'youth_education'
     | 'humanitarian_relief'
+    | 'focus_countries'
+    | 'careers_volunteering'
+    | 'tenders_partnerships'
     | 'membership'
     | 'latest_news'
     | 'media_press'
     | 'publications_reports'
+    | 'privacy_policy'
+    | 'transparency'
+    | 'imprint'
     | 'about_us'
     | 'our_work'
     | 'news_hub'
@@ -230,12 +239,20 @@ export const RygnWebApp: React.FC = () => {
       donate: 'Donate',
       mission: 'Mission & Vision',
       leadership: 'Leadership',
+      org_governance: 'Our Organisation & Governance',
+      our_approach: 'Our Approach',
       youth_education: 'Youth Education',
       humanitarian_relief: 'Humanitarian Relief',
+      focus_countries: 'Focus Countries',
+      careers_volunteering: 'Careers & Volunteering',
+      tenders_partnerships: 'Tenders & Partnerships',
       membership: 'Membership',
       latest_news: 'Latest News',
       media_press: 'Media & Press',
       publications_reports: 'Publications & Reports',
+      privacy_policy: 'Privacy Policy',
+      transparency: 'Transparency & Accountability',
+      imprint: 'Imprint',
       about_us: 'About Us',
       our_work: 'Our Work',
       news_hub: 'News',
@@ -471,7 +488,7 @@ export const RygnWebApp: React.FC = () => {
       hubView: 'about_us' as const,
       labelItemId: 'nav_group_about_label',
       subItems: [
-        { itemId: 'nav_item_org_gov', view: 'home' as const },
+        { itemId: 'nav_item_org_gov', view: 'org_governance' as const },
         { itemId: 'nav_item_mission', view: 'mission' as const },
         { itemId: 'nav_item_leadership', view: 'leadership' as const },
       ],
@@ -481,10 +498,10 @@ export const RygnWebApp: React.FC = () => {
       hubView: 'our_work' as const,
       labelItemId: 'nav_group_work_label',
       subItems: [
-        { itemId: 'nav_item_work_1', view: 'home' as const },
+        { itemId: 'nav_item_work_1', view: 'our_approach' as const },
         { itemId: 'nav_item_work_2', view: 'youth_education' as const },
         { itemId: 'nav_item_work_3', view: 'humanitarian_relief' as const },
-        { itemId: 'nav_item_work_4', view: 'home' as const },
+        { itemId: 'nav_item_work_4', view: 'focus_countries' as const },
       ],
     },
     {
@@ -502,8 +519,8 @@ export const RygnWebApp: React.FC = () => {
       hubView: 'work_with_us' as const,
       labelItemId: 'nav_group_partner_label',
       subItems: [
-        { itemId: 'nav_item_partner_1', view: 'home' as const },
-        { itemId: 'nav_item_partner_2', view: 'home' as const },
+        { itemId: 'nav_item_partner_1', view: 'careers_volunteering' as const },
+        { itemId: 'nav_item_partner_2', view: 'tenders_partnerships' as const },
         { itemId: 'nav_item_partner_3', view: 'donate' as const },
       ],
     },
@@ -1039,17 +1056,20 @@ export const RygnWebApp: React.FC = () => {
               <hr className="border-slate-300 my-7" />
 
               <div className="flex flex-col sm:flex-row sm:flex-wrap gap-4 sm:gap-8">
-                {(['nav_link_transparency', 'nav_link_imprint', 'nav_link_careers'] as const).map(itemId => (
+                {(
+                  [
+                    { itemId: 'nav_link_transparency', targetView: 'privacy_policy' as const },
+                    { itemId: 'nav_link_imprint', targetView: 'transparency' as const },
+                    { itemId: 'nav_link_careers', targetView: 'imprint' as const },
+                  ] as const
+                ).map(link => (
                   <button
-                    key={itemId}
+                    key={link.itemId}
                     type="button"
-                    onClick={() => {
-                      setShowNavMenu(false);
-                      setCurrentView('home');
-                    }}
+                    onClick={() => navigateWithSlideRight(link.targetView)}
                     className="block text-left text-[16px] font-normal text-slate-900 hover:text-slate-600 transition cursor-pointer"
                   >
-                    <EditableText itemId={itemId} directTapEdits={false} />
+                    <EditableText itemId={link.itemId} directTapEdits={false} />
                   </button>
                 ))}
               </div>
@@ -1186,6 +1206,94 @@ export const RygnWebApp: React.FC = () => {
                 <div className="max-w-5xl mx-auto w-full">
                   <PublicationsReportsView />
                 </div>
+              ) : currentView === 'org_governance' ? (
+                /* OUR ORGANISATION & GOVERNANCE VIEW */
+                <StaticEditorialPageView
+                  kickerItemId="org_gov_kicker"
+                  titleItemId="org_gov_page_title"
+                  subtitleItemId="org_gov_page_subtitle"
+                  imageItemId="org_gov_story_image"
+                  bodyItemId="org_gov_page_body"
+                  backLabel="Back to About Us"
+                  onBack={() => navigateWithSlideRight('about_us')}
+                />
+              ) : currentView === 'our_approach' ? (
+                /* OUR APPROACH VIEW */
+                <StaticEditorialPageView
+                  kickerItemId="our_approach_kicker"
+                  titleItemId="our_approach_page_title"
+                  subtitleItemId="our_approach_page_subtitle"
+                  imageItemId="our_approach_story_image"
+                  bodyItemId="our_approach_page_body"
+                  backLabel="Back to Our Work"
+                  onBack={() => navigateWithSlideRight('our_work')}
+                />
+              ) : currentView === 'focus_countries' ? (
+                /* FOCUS COUNTRIES VIEW */
+                <StaticEditorialPageView
+                  kickerItemId="focus_countries_kicker"
+                  titleItemId="focus_countries_page_title"
+                  subtitleItemId="focus_countries_page_subtitle"
+                  imageItemId="focus_countries_story_image"
+                  bodyItemId="focus_countries_page_body"
+                  backLabel="Back to Our Work"
+                  onBack={() => navigateWithSlideRight('our_work')}
+                />
+              ) : currentView === 'careers_volunteering' ? (
+                /* CAREERS & VOLUNTEERING VIEW */
+                <StaticEditorialPageView
+                  kickerItemId="careers_kicker"
+                  titleItemId="careers_page_title"
+                  subtitleItemId="careers_page_subtitle"
+                  imageItemId="careers_story_image"
+                  bodyItemId="careers_page_body"
+                  backLabel="Back to Work with Us"
+                  onBack={() => navigateWithSlideRight('work_with_us')}
+                />
+              ) : currentView === 'tenders_partnerships' ? (
+                /* TENDERS & PARTNERSHIPS VIEW */
+                <StaticEditorialPageView
+                  kickerItemId="tenders_kicker"
+                  titleItemId="tenders_page_title"
+                  subtitleItemId="tenders_page_subtitle"
+                  imageItemId="tenders_story_image"
+                  bodyItemId="tenders_page_body"
+                  backLabel="Back to Work with Us"
+                  onBack={() => navigateWithSlideRight('work_with_us')}
+                />
+              ) : currentView === 'privacy_policy' ? (
+                /* PRIVACY POLICY VIEW */
+                <StaticEditorialPageView
+                  kickerItemId="privacy_policy_kicker"
+                  titleItemId="privacy_policy_page_title"
+                  subtitleItemId="privacy_policy_page_subtitle"
+                  imageItemId="privacy_policy_story_image"
+                  bodyItemId="privacy_policy_page_body"
+                  backLabel="Back to Menu"
+                  onBack={openMenuWithSlideLeft}
+                />
+              ) : currentView === 'transparency' ? (
+                /* TRANSPARENCY VIEW */
+                <StaticEditorialPageView
+                  kickerItemId="transparency_kicker"
+                  titleItemId="transparency_page_title"
+                  subtitleItemId="transparency_page_subtitle"
+                  imageItemId="transparency_story_image"
+                  bodyItemId="transparency_page_body"
+                  backLabel="Back to Menu"
+                  onBack={openMenuWithSlideLeft}
+                />
+              ) : currentView === 'imprint' ? (
+                /* IMPRINT VIEW */
+                <StaticEditorialPageView
+                  kickerItemId="imprint_kicker"
+                  titleItemId="imprint_page_title"
+                  subtitleItemId="imprint_page_subtitle"
+                  imageItemId="imprint_story_image"
+                  bodyItemId="imprint_page_body"
+                  backLabel="Back to Menu"
+                  onBack={openMenuWithSlideLeft}
+                />
               ) : currentView === 'custom_page' &&
                 activeCustomPageId &&
                 customPages.find(p => p.pageDocId === activeCustomPageId) ? (
@@ -1385,7 +1493,7 @@ export const RygnWebApp: React.FC = () => {
                             {
                               titleItemId: 'home_about_item_2_title',
                               dateItemId: 'home_about_item_2_date',
-                              targetView: 'home' as const,
+                              targetView: 'org_governance' as const,
                               isActive: true,
                             },
                             {
@@ -1401,7 +1509,7 @@ export const RygnWebApp: React.FC = () => {
                             type="button"
                             onClick={() => {
                               if (useDraftPreview) return;
-                              setCurrentView(item.targetView);
+                              navigateWithSlideRight(item.targetView);
                               setRygnAboutExpanded(false);
                             }}
                             className="w-full flex items-start gap-2.5 text-left group cursor-pointer"

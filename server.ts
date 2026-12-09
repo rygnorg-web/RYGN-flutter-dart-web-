@@ -22,6 +22,26 @@ app.get('/api/health', (_req, res) => {
   res.status(200).json({ status: 'ok' });
 });
 
+// Sitemap.xml endpoint
+app.get('/sitemap.xml', (_req, res) => {
+  const sitemapPath = path.resolve(__dirname, 'public/sitemap.xml');
+  if (fs.existsSync(sitemapPath)) {
+    res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+    return res.status(200).sendFile(sitemapPath);
+  }
+  res.status(404).send('Sitemap not found');
+});
+
+// Robots.txt endpoint
+app.get('/robots.txt', (_req, res) => {
+  const robotsPath = path.resolve(__dirname, 'public/robots.txt');
+  if (fs.existsSync(robotsPath)) {
+    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    return res.status(200).sendFile(robotsPath);
+  }
+  res.status(404).send('Robots.txt not found');
+});
+
 // Privacy-safe geography resolution from proxy headers or public IP (never stores IP)
 const geoCache = new Map<string, { country: string; countryCode: string; region: string; expiresAt: number }>();
 const regionDisplayNames =

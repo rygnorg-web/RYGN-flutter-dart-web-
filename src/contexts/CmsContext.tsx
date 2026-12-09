@@ -184,13 +184,65 @@ function saveCachedPublished(map: Record<string, string>) {
   }
 }
 
+function normalizeCustomPageTitle(title: string): string {
+  return title.trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
+const RESERVED_BUILTIN_PAGE_TITLES = new Set([
+  'home',
+  'about us',
+  'our work',
+  'news',
+  'work with us',
+  'membership',
+  'rygn membership',
+  'donate',
+  'donate now',
+  'donations & support',
+  'mission & vision',
+  'our goal & mission',
+  'leadership',
+  'our people',
+  'youth education',
+  'humanitarian relief',
+  'latest news',
+  'media & press',
+  'publications & reports',
+  'meet our board',
+  'our organisation & governance',
+  'our approach',
+  'focus countries',
+  'focus countries & regional chapters',
+  'careers & volunteering',
+  'tenders & partnerships',
+  'privacy policy',
+  'transparency',
+  'transparency & accountability',
+  'imprint',
+]);
+
+function deduplicateCustomPages(pages: CustomPageRecord[]): CustomPageRecord[] {
+  const seenIds = new Set<string>();
+  const seenKeys = new Set<string>();
+  const unique: CustomPageRecord[] = [];
+  for (const page of pages) {
+    if (!page.pageDocId || seenIds.has(page.pageDocId)) continue;
+    const scopeKey = `${page.kind}::${page.parentKey}::${normalizeCustomPageTitle(page.title)}`;
+    if (seenKeys.has(scopeKey)) continue;
+    seenIds.add(page.pageDocId);
+    seenKeys.add(scopeKey);
+    unique.push(page);
+  }
+  return unique;
+}
+
 function loadCachedCustomPages(): CustomPageRecord[] {
   try {
     const raw = localStorage.getItem(CUSTOM_PAGES_CACHE_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     if (Array.isArray(parsed)) {
-      return parsed as CustomPageRecord[];
+      return deduplicateCustomPages(parsed as CustomPageRecord[]);
     }
   } catch {
     // Ignore invalid local cache
@@ -485,8 +537,9 @@ export const CmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         });
 
         nextPages.sort((a, b) => a.sortOrder - b.sortOrder || a.createdAtMs - b.createdAtMs);
-        setCustomPages(nextPages);
-        saveCachedCustomPages(nextPages);
+        const uniquePages = deduplicateCustomPages(nextPages);
+        setCustomPages(uniquePages);
+        saveCachedCustomPages(uniquePages);
         setCustomPagesLoaded(true);
       },
       error => {
@@ -936,6 +989,24 @@ export const CmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         throw new Error('Subpages must belong to a valid parent page.');
       }
 
+      const normalizedTitle = normalizeCustomPageTitle(title);
+      if (input.kind === 'page' && RESERVED_BUILTIN_PAGE_TITLES.has(normalizedTitle)) {
+        throw new Error(
+          `A built-in page named "${title}" already exists. Please use a unique page title.`
+        );
+      }
+      const duplicateExisting = customPages.some(
+        p =>
+          p.kind === input.kind &&
+          p.parentKey === sanitizedParent &&
+          normalizeCustomPageTitle(p.title) === normalizedTitle
+      );
+      if (duplicateExisting) {
+        throw new Error(
+          `A ${input.kind === 'page' ? 'page' : 'subpage'} named "${title}" already exists. No duplicate pages are allowed.`
+        );
+      }
+
       const randomSuffix = Math.random().toString(36).slice(2, 7);
       const pageDocId = `custom_${input.kind}_${Date.now()}_${randomSuffix}`;
       const nextSortOrder =
@@ -1025,6 +1096,25 @@ export const CmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           : (patch.parentKey ?? existingPage.parentKey)
               .replace(/[^a-zA-Z0-9_-]/g, '')
               .slice(0, 100) || existingPage.parentKey;
+
+      const normalizedNextTitle = normalizeCustomPageTitle(nextTitle);
+      if (existingPage.kind === 'page' && RESERVED_BUILTIN_PAGE_TITLES.has(normalizedNextTitle)) {
+        throw new Error(
+          `A built-in page named "${nextTitle}" already exists. Please use a unique page title.`
+        );
+      }
+      const duplicateTitle = customPages.some(
+        p =>
+          p.pageDocId !== pageDocId &&
+          p.kind === existingPage.kind &&
+          p.parentKey === nextParentKey &&
+          normalizeCustomPageTitle(p.title) === normalizedNextTitle
+      );
+      if (duplicateTitle) {
+        throw new Error(
+          `A ${existingPage.kind === 'page' ? 'page' : 'subpage'} named "${nextTitle}" already exists. No duplicate pages are allowed.`
+        );
+      }
 
       const nextSortOrder =
         typeof patch.sortOrder === 'number'

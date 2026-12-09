@@ -1,0 +1,7 @@
+User-agent: *
+Allow: /
+Allow: /api/health
+Disallow: /api/payments/
+Disallow: /api/flutter/assist
+
+Sitemap: https://www.rygn.org/sitemap.xml
