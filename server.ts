@@ -42,6 +42,20 @@ app.get('/robots.txt', (_req, res) => {
   res.status(404).send('Robots.txt not found');
 });
 
+// Favicon routes
+app.get(['/favicon.ico', '/favicon.png', '/favicon-48x48.png', '/favicon-96x96.png', '/favicon-144x144.png', '/apple-touch-icon.png'], (req, res) => {
+  const filename = req.path.replace(/^\//, '');
+  const filePath = path.resolve(__dirname, 'public', filename);
+  if (fs.existsSync(filePath)) {
+    const ext = path.extname(filename).toLowerCase();
+    if (ext === '.png') res.setHeader('Content-Type', 'image/png');
+    else if (ext === '.ico') res.setHeader('Content-Type', 'image/x-icon');
+    else if (ext === '.jpg' || ext === '.jpeg') res.setHeader('Content-Type', 'image/jpeg');
+    return res.status(200).sendFile(filePath);
+  }
+  res.status(404).send('Favicon not found');
+});
+
 // Privacy-safe geography resolution from proxy headers or public IP (never stores IP)
 const geoCache = new Map<string, { country: string; countryCode: string; region: string; expiresAt: number }>();
 const regionDisplayNames =
